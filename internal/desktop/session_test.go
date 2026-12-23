@@ -444,3 +444,34 @@ func TestStructuredAssignmentFromBoard(t *testing.T) {
 		t.Fatal(conflict)
 	}
 }
+
+func TestWorkflowBridge(t *testing.T) {
+	s, store := fixture(t)
+	ctx := t.Context()
+	for _, name := range []string{"claude", "codex"} {
+		if _, err := s.project.Connect(name, project.ReviewOnly, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.project.Connect("cursor", project.Reader, false); err != nil {
+		t.Fatal(err)
+	}
+	r := request{Action: "createWorkflow", Plan: whisper.WorkflowPlan{Name: "export", Objective: "private workflow goal", Tasks: []whisper.WorkflowTask{{To: "claude", Focus: "tests"}, {To: "cursor", Focus: "design"}}}}
+	if _, err := s.handle(ctx, r); err == nil {
+		t.Fatal("assigned read-only client")
+	}
+	r.Plan.Tasks[1].To = "codex"
+	if _, err := s.handle(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := store.DraftCount(ctx); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+	raw := s.respond(`{"Action":"snapshot","Workflow":""}`)
+	if strings.Contains(raw, "private workflow goal") || !strings.Contains(raw, `"Name":"export"`) {
+		t.Fatal(raw)
+	}
+	if s.preview != nil || len(s.jobs) != 0 {
+		t.Fatal("started a run")
+	}
+}

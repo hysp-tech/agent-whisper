@@ -15,17 +15,23 @@
     <button id="inbox" class="row" disabled><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 11 5 4h10l3 7v5H2zM2 11h5l1 2h4l1-2h5"/></svg>Inbox<span id="unseen" class="end badge"></span></button>
     <button id="reviewResults" hidden></button>
     <button id="board" class="row" disabled><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M6 7v6m4-6v3m4-3v4"/></svg>Workspace board</button>
+    <button id="flows" class="row" disabled><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="4" cy="5" r="2.5"/><circle cx="4" cy="15" r="2.5"/><circle cx="16" cy="10" r="2.5"/><path d="M6.5 5H8Q10 5 10 7V13Q10 15 8 15H6.5M10 10H13.5"/></svg>Workflows</button>
+    <div id="runList" hidden><h2>Latest runs</h2><div id="runs"></div></div>
     <h2>Threads</h2><div id="threads"></div>
     <h2 class="row">Review queue <span id="count" class="badge"></span></h2>
     <div id="queue"></div>
   </div>
-  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end">v0.13</span></footer>
+  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end">v0.15</span></footer>
 </nav>
 <main>
-  <header class="row"><h1 id="title">Shared context</h1><span id="head" class="rev"></span><span id="sync" class="end" role="status">Loading…</span><button id="markAll" hidden></button><button id="assign" class="primary" disabled>＋ Assign work</button></header>
+  <header class="row"><h1 id="title">Shared context</h1><span id="head" class="rev"></span><span id="sync" class="end" role="status">Loading…</span><button id="markAll" hidden></button><button id="newFlow" class="primary" hidden>＋ New workflow</button><button id="assign" class="primary" disabled>＋ Assign work</button></header>
   <div id="error" role="alert" hidden></div>
   <div id="filters" class="row" role="group" aria-label="Inbox filters" hidden></div>
   <div id="workspace">
+  <div id="flowView" class="scroll" hidden>
+    <div class="row" id="flowBar"><select id="flowPicker" aria-label="Workflow"></select><span id="flowCount" class="end badge"></span></div>
+    <div id="flowBody"></div>
+  </div>
   <div id="boardView" hidden>
     <div id="workloads" hidden>
       <h2>Agent workload · all threads</h2>
@@ -51,6 +57,33 @@
   <section><h2>Handoffs</h2><div id="handoffs"></div><div id="pages" class="row pager"></div><small>Only a published acknowledgement changes status.</small></section>
   <section><h2>Project agents</h2><div id="agents"></div><small id="setup" hidden>Assign work requires a review-only or read/write project connection.</small><small>Settings and last recorded activity, not online status or proof of receipt.</small></section>
 </aside>
+<dialog id="plan" aria-labelledby="planTitle" spellcheck="false" autocorrect="off" autocapitalize="off">
+  <header class="row"><h1 id="planTitle">New workflow</h1><span class="rev">Parallel review → Synthesis</span></header>
+  <div class="scroll">
+    <label for="flowName">Workflow name</label><input id="flowName" maxlength="48" placeholder="e.g. csv-design" autocomplete="off">
+    <small>Use a unique lowercase slug. Each agent gets a new thread named #workflow-agent.</small>
+    <label for="goal">Shared objective</label><textarea id="goal" rows="3" placeholder="What question should the team answer? Include the context they need."></textarea>
+    <h2>Parallel assignments</h2><small>Give at least two agents a focus. Leave a field blank to skip that agent.</small>
+    <div id="focuses"></div>
+    <p class="note">Each private brief requests evidence, no commands or edits. Review each draft before sharing. Nothing runs automatically.</p>
+    <p id="planWarning" role="alert" hidden></p>
+  </div>
+  <footer class="row"><button id="cancelPlan" class="end">Cancel</button><button id="savePlan" class="primary">Create drafts</button></footer>
+</dialog>
+<dialog id="dispatch" aria-labelledby="dispatchTitle">
+  <header class="row"><h1 id="dispatchTitle"></h1><span class="rev">One run · 5 min limit</span></header>
+  <div class="scroll">
+    <strong id="runTarget"></strong>
+    <p class="note" id="runAccess"></p>
+    <h2>Executable</h2><pre id="runPath"></pre>
+    <p class="note">A fresh CLI session may send data to its provider and incur charges. Only continue if you trust this executable. Stopping cannot recall data already sent. Responses stay in local drafts until reviewed.</p>
+    <h2>Exact prompt sent to the CLI</h2><pre id="runPrompt"></pre>
+    <label for="runCode">Enter <code id="runChallenge"></code> to authorize this run only</label>
+    <input id="runCode" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="5">
+    <p id="runWarning" role="alert" hidden></p>
+  </div>
+  <footer class="row"><button id="cancelRun" class="end">Cancel</button><button id="startRun" class="primary" disabled>Authorize &amp; run</button></footer>
+</dialog>
 <dialog id="compose" aria-labelledby="composeTitle" spellcheck="false" autocorrect="off" autocapitalize="off">
   <header class="row"><h1 id="composeTitle">Assign work</h1><span id="destination" class="rev"></span></header>
   <div class="scroll">

@@ -4,7 +4,7 @@
 #import <WebKit/WebKit.h>
 #import "_cgo_export.h"
 
-@interface WhisperWindow : NSObject <WKScriptMessageHandlerWithReply, WKNavigationDelegate, NSWindowDelegate>
+@interface WhisperWindow : NSObject <WKScriptMessageHandlerWithReply, WKNavigationDelegate, NSWindowDelegate, NSApplicationDelegate>
 @property uintptr_t session;
 @property(retain) dispatch_queue_t requests;
 @end
@@ -33,6 +33,12 @@
             dispatch_async(dispatch_get_main_queue(), ^{ reply(result, nil); });
         }
     });
+}
+
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
+    // Let Go cancel and reap any active CLI processes on Cmd-Q too.
+    [sender.mainWindow close];
+    return NSTerminateCancel;
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
@@ -69,6 +75,7 @@ void showDashboard(uintptr_t session, const char *html) {
         NSApp.mainMenu = bar;
 
         WhisperWindow *bridge = [[WhisperWindow alloc] init];
+        NSApp.delegate = bridge;
         bridge.session = session;
         bridge.requests = dispatch_queue_create("whisper.dashboard", DISPATCH_QUEUE_SERIAL);
         WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];

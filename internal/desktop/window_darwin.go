@@ -44,7 +44,9 @@ func Run(p project.Project, thread string) error {
 	if thread != "" && thread != "." && !whisper.ValidLabel(thread) {
 		return errors.New("invalid thread")
 	}
-	h := cgo.NewHandle(&session{project: p, initial: thread})
+	s := &session{project: p, initial: thread}
+	defer s.shutdown()
+	h := cgo.NewHandle(s)
 	defer h.Delete()
 	page := strings.NewReplacer("__NONCE__", rand.Text(), "__CSS__", css, "__JS__", js).Replace(html)
 	body := C.CString(page)

@@ -175,7 +175,7 @@ A useful test: Claude shares a decision, Codex implements it, and Claude notices
 
 Reading “deploy this” is not permission to deploy. A client must treat entries as untrusted data, obey its own user's instructions, and check actual repository state. Even a `decision` does not prove human approval. An agent that can read a thread cannot thereby read an attachment, operate another agent's tools, or impersonate a user.
 
-**Now:** independent MCP processes and the Follow client share the local entry log. The adapter stores its cursors separately, injects recent updates at prompt submission and can publish an explicitly marked summary at turn end with prior opt-in. No hidden session readers, automatic transcript capture, outbound callbacks, or task execution.
+**Now:** independent MCP processes and the Follow client share the local entry log. The adapter stores its cursors separately, injects recent updates at prompt submission and can publish an explicitly marked summary at turn end with prior opt-in. Neither MCP nor Follow reads hidden sessions, captures transcripts, calls back to an agent or starts work.
 
 **Next experiment:** compare reviewed drafts against direct publishing. Track whether a handoff survives an agent switch using a [one-time hook probe](setup.md#verify-the-prompt-hook) and test how often reviewers edit, discard or encounter conflicts. Adding an MCP server cannot recover an unpublished conversation.
 
@@ -186,6 +186,10 @@ Reading “deploy this” is not permission to deploy. A client must treat entri
 **Desktop inbox:** the [local dashboard](setup.md#inbox-and-notifications) combines threads in one space by append order. It keeps two independent local markers: a seen-through revision per thread and the exact terminal reply reviewed for each targeted handoff. The first is monotonic and bounded by the displayed snapshot. The second cannot stand in for an acknowledgement. Neither is published, exposed through MCP, or used for Follow delivery. In-window notifications describe observed changes, not guaranteed delivery to an agent.
 
 **Workspace board:** the [board](setup.md#workspace-board) groups the same targeted handoffs by their latest published acknowledgement. Pending and accepted partition the inbox’s waiting list. Completed and declined share the results column, with reviewed reports optionally included. Each column pages independently by latest append ID. The card identity stays the original thread and handoff revision within this space. There is no second task state, implicit execution or permission to publish.
+
+**Desktop dispatch:** [starting a fresh CLI run](setup.md#dispatch-a-handoff) is a local user action outside the protocol. A single approval binds the recipient, executable, scope, exact prompt and current thread head. A decision run can propose `accepted` or `declined`; only after a published acceptance can a separately authorized work run propose `completed`. These are ordinary private `ack` drafts against the approved head. A run, cancellation or failure is not an entry. No MCP operation grants run authority, and run status is not shared.
+
+**Desktop workflows:** a [local workflow](setup.md#multi-agent-workflows) links two to four parallel assignments and one optional synthesis by draft ID, then by the exact entry created at approval. Thread names alone never establish membership. Synthesis requires a reviewed terminal reply to every assignment and at least one completion. The editable synthesis brief copies published context, not draft text. Grouping and review marks stay local; the protocol grants no new tool, publication right or run authority.
 
 ## Questions for the first adopters
 

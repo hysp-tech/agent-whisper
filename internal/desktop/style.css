@@ -83,6 +83,9 @@ body.inbox,body.board { grid-template-columns:clamp(200px,20vw,250px) minmax(0,1
 .workload .row strong { flex:none; white-space:nowrap }
 .workload .avatar { width:23px; height:23px; font-size:12px; border-radius:7px }
 .workload .access { margin:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.presence { font-size:11px; font-weight:450 }
+.presence.available { color:#10715a }
+.runLink small { margin-top:2px }
 .workload .counts { display:grid; grid-template-columns:repeat(3,1fr); margin-top:9px; color:var(--muted); font:400 11px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; text-align:center }
 .counts span+span { border-left:1px solid var(--line) }
 .counts strong { display:block; font-size:14px; font-variant-numeric:tabular-nums; font-weight:500 }
@@ -144,12 +147,14 @@ article .link { margin-top:9px }
 #response { font-size:13px }
 #response h2 { margin:20px 0 8px }
 #response button { display:block; margin:8px 0; color:var(--violet) }
+#response button.primary { color:white }
 #response textarea { font:13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif; background:var(--paper) }
 .pager:not(:empty) { padding:15px 0; flex-wrap:wrap }
 .pager button { color:var(--violet); padding:6px 10px; font-size:12px }
 #notice { position:fixed; bottom:26px; left:50%; transform:translateX(-50%); background:var(--ink); color:white; padding:12px 18px; border-radius:10px; box-shadow:0 6px 20px #20183e20 }
-#warning,#error,#composeWarning { background:#fff3dc; color:#804416; padding:12px 18px; font-size:13px }
+#warning,#error,#composeWarning,#runWarning { background:#fff3dc; color:#804416; padding:12px 18px; font-size:13px }
 dialog { border:0; border-radius:16px; width:min(625px,90vw); max-height:92vh; padding:0; color:inherit; box-shadow:0 16px 90px #14102a44 }
+#dispatch { width:min(720px,90vw) }
 dialog::backdrop { background:#17132c60 }
 dialog header { min-height:60px; justify-content:space-between }
 #close { border:0; font-size:22px; color:var(--muted) }
@@ -210,3 +215,31 @@ dialog footer { flex:none; padding:14px 24px; border-top:1px solid var(--line) }
   .work .avatar { width:22px; height:22px; font-size:11px }
   .work .tag { padding:3px 5px; font-size:10px }
 }
+
+/* Keep workflow cards visible beside the same inspector as the board. */
+#flows { min-height:39px; font-weight:620 }
+#flowView { min-width:0; padding:24px clamp(18px,3vw,42px) 36px }
+#flowBody,#flowBar { max-width:1040px; margin:auto }
+#flowPicker { max-width:340px; min-width:0; font-weight:620; text-overflow:ellipsis }
+#flowBody h2 { margin:26px 0 12px }
+#flowBody h3 { font-size:16px; margin:0 0 6px }
+.parallel { display:grid; gap:13px; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)) }
+.step,.gate { display:flex; flex-direction:column; gap:12px; border:1px solid var(--line); border-radius:13px; padding:17px; box-shadow:0 2px 5px #20183e07 }
+.step.current { border-color:var(--violet) }
+.step .row { flex-wrap:wrap }
+.step p,.gate p { font-size:13px; white-space:pre-wrap; unicode-bidi:plaintext; line-height:1.55 }
+.step .excerpt { margin:0; -webkit-line-clamp:3; color:var(--muted); font-weight:400 }
+.step .report { padding:12px; border-radius:9px; background:var(--paper) }
+.step .report small { margin:0 0 6px }
+.step .actions { margin-top:auto; padding-top:3px }
+.step button { color:var(--violet) }
+.step .avatar { width:28px; height:28px; border-radius:8px }
+.gate { background:var(--paper); box-shadow:none; color:var(--muted) }
+.gate.ready { background:#f6f4ff; border-color:#ddd6ff; color:var(--ink) }
+.gate button { align-self:flex-start }
+#planWarning { color:#9b424a }
+#flowName,#focuses input { width:100%; min-width:0 }
+#focuses label { font-size:13px; margin-top:12px }
+#focuses label span { min-width:65px }
+#compose.workflow .format { display:none }
+@media(max-width:1160px) { .inspecting #flowView { display:none } }

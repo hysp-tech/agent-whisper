@@ -1,6 +1,6 @@
 # Follow a thread from a local coding agent
 
-Follow is a command hook, not another MCP tool. Configure a project once and each participating conversation can receive updates before its next turn. This is a pull on prompt submission, not a background watcher. There is no cross-agent process launch. Published acknowledgements appear as `ack for handoff r1: accepted` (for example). Neither receiving a handoff nor sending a marked summary changes its status. Only an explicit [acknowledgement](setup.md#track-handoffs) does.
+Follow is a command hook, not another MCP tool. Configure a project once and each participating conversation can receive updates before its next turn. This is a pull on prompt submission, not a background watcher. Follow never launches another agent. [Desktop dispatch](setup.md#dispatch-a-handoff) requires separate approval. Published acknowledgements appear as `ack for handoff r1: accepted` (for example). Neither receiving a handoff nor sending a marked summary changes its status. Only an explicit [acknowledgement](setup.md#track-handoffs) does.
 
 For managed hooks, run [whisper setup](setup.md#guided-setup) and choose `receive` (incoming only) or, for writers, `auto` (also publish marked summaries). To switch threads and reset all connected Claude Code and Codex clients to incoming only, run `whisper follow export`. Run `whisper unfollow` to pause both directions.
 

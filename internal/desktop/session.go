@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/hysp-tech/agent-whisper/internal/project"
 	"github.com/hysp-tech/agent-whisper/internal/whisper"
@@ -21,14 +22,19 @@ type session struct {
 	project project.Project
 	initial string
 	current *review
+	preview *dispatchPlan
+	jobs    map[string]*job
 }
 
 type request struct {
 	Action, Thread, To string
+	Plan               whisper.WorkflowPlan
+	Replace            int64
 	whisper.DesktopPage
 	ID, Base                         int64
 	Through                          map[string]int64
 	ReplyRev                         int64
+	ReadProject                      bool
 	Token, Code                      string
 	Text                             *string // omitted means keep original, including CRLF
 	Objective, Constraints, Evidence string  // structured assignment instead of Text
@@ -45,6 +51,7 @@ type view struct {
 	Project, Root, Space string
 	whisper.Activity
 	Agents []agent
+	Runs   []runStatus
 }
 
 // Deliberately omit observation internals (probe state, session cursors).
@@ -52,17 +59,19 @@ type agent struct {
 	Name, Access, Thread, Checked string
 	Seen                          int64
 	CanAssign                     bool
+	Supported, Available, Recent  bool
 }
 
 func (s *session) snapshot(ctx context.Context, r request) (view, error) {
 	if r.Thread == "" {
 		r.Thread = s.initial
 	}
+	runs := s.runs()
 	snap, err := s.project.DesktopSnapshot(ctx, r.Thread, r.DesktopPage)
 	if err != nil {
 		return view{}, err
 	}
-	v := view{Project: filepath.Base(s.project.Root), Root: s.project.Root, Space: s.project.Space, Activity: snap.Activity}
+	v := view{Project: filepath.Base(s.project.Root), Root: s.project.Root, Space: s.project.Space, Activity: snap.Activity, Runs: runs}
 	for _, a := range snap.Agents {
 		item := agent{Name: a.Name, Thread: a.Thread, Access: string(a.Access), Checked: a.Observation.Checked, Seen: a.Observation.Seen}
 		item.CanAssign = a.Access == project.Writer || a.Access == project.ReviewOnly
@@ -81,6 +90,16 @@ func (s *session) snapshot(ctx context.Context, r request) (view, error) {
 				item.Access += " · pickup blocked"
 			} else {
 				item.Access += " · pickup on"
+			}
+		}
+		if item.CanAssign {
+			_, item.Supported = runtimeFor(a.Name, false)
+			_, info := executable(s.project.Root, a.Name)
+			item.Available = info != nil
+		}
+		for _, stamp := range []string{item.Checked, v.LastPost[a.Name]} {
+			if t, err := time.Parse(time.RFC3339, stamp); err == nil && time.Since(t) >= 0 && time.Since(t) < 15*time.Minute {
+				item.Recent = true
 			}
 		}
 		v.Agents = append(v.Agents, item)
@@ -110,6 +129,13 @@ func (s *session) assign(ctx context.Context, r request) (whisper.Proposal, erro
 		return whisper.Proposal{}, err
 	}
 	defer store.Close()
+	if r.Workflow != nil {
+		if r.Text == nil {
+			return whisper.Proposal{}, errors.New("provide the workflow brief")
+		}
+		id, err := store.DraftWorkflowStep(ctx, *r.Workflow, r.Replace, whisper.Publish{Thread: r.Thread, Base: r.Base, Kind: "handoff", To: r.To, Text: *r.Text})
+		return whisper.Proposal{ID: id}, err
+	}
 	if r.Text == nil {
 		return store.Delegate(ctx, whisper.Delegation{
 			Thread: r.Thread, Base: r.Base, To: r.To,
@@ -159,6 +185,15 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 	switch r.Action {
 	case "snapshot":
 		return s.snapshot(ctx, r)
+	case "previewRun":
+		return s.previewRun(ctx, r)
+	case "cancelRunPreview":
+		s.preview = nil
+		return nil, nil
+	case "startRun":
+		return nil, s.startRun(ctx, r)
+	case "stopRun":
+		return nil, s.stopRun(r.Token)
 	case "seen", "reviewResult":
 		store, err := whisper.Open(s.project.Space, "local", false)
 		if err != nil {
@@ -169,6 +204,22 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 			return nil, store.MarkSeen(ctx, r.Through)
 		}
 		return nil, store.ReviewResult(ctx, r.Thread, r.HandoffRev, r.ReplyRev)
+	case "createWorkflow":
+		v, err := s.snapshot(ctx, request{})
+		if err != nil {
+			return nil, err
+		}
+		for _, task := range r.Plan.Tasks {
+			if !slices.ContainsFunc(v.Agents, func(a agent) bool { return a.Name == task.To && a.CanAssign }) {
+				return nil, errors.New("choose project agents with draft access")
+			}
+		}
+		store, err := whisper.Open(s.project.Space, "user", false)
+		if err != nil {
+			return nil, err
+		}
+		defer store.Close()
+		return nil, store.CreateWorkflow(ctx, r.Plan)
 	case "assign":
 		return s.assign(ctx, r)
 	case "inspect":

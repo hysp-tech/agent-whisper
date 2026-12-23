@@ -12,7 +12,8 @@ import (
 // pending queue spans the whole space; the shared history is for one thread.
 type Activity struct {
 	Inbox         Inbox
-	Board         *Board `json:",omitempty"`
+	Workflow      *Workflow `json:",omitempty"`
+	Board         *Board    `json:",omitempty"`
 	Thread        string
 	Threads       []ThreadSummary
 	Head          int64
@@ -21,6 +22,7 @@ type Activity struct {
 	Tracking      HandoffPage
 	Briefs        map[int64]string // desktop excerpts keyed by original revision
 	LastPublished map[string]Contribution
+	LastPost      map[string]string // desktop: most recent post across all threads
 	Pending       int64
 	Drafts        []DraftSummary
 }
@@ -32,13 +34,14 @@ type ThreadSummary struct {
 }
 
 // DesktopPage pins each list independently. HandoffRev selects a single
-// exchange instead of a history page, or pins it alongside the board. The
+// exchange instead of a history page, or pins it alongside the board or workflow. The
 // selected thread is independent of the board's optional thread filter.
 type DesktopPage struct {
 	Before, HandoffsBefore int64
 	HandoffRev             int64
 	InboxFilter            string // empty selects the normal thread view
 	InboxBefore            int64
+	Workflow               *string     // empty selects latest workflow
 	Board                  *BoardQuery // nil unless viewing the project board
 }
 
@@ -76,6 +79,9 @@ func (s *Store) ReadActivity(ctx context.Context, thread string, preview bool, p
 	upper := int64(math.MaxInt64)
 	query := HandoffQuery{Thread: thread}
 	if page != nil {
+		if page.Workflow != nil && (page.Board != nil || page.InboxFilter != "") {
+			return Activity{}, errors.New("choose a single desktop view")
+		}
 		if page.Before < 0 || page.HandoffsBefore < 0 || page.HandoffRev < 0 || page.InboxBefore < 0 {
 			return Activity{}, errors.New("invalid page cursor")
 		}
@@ -88,11 +94,30 @@ func (s *Store) ReadActivity(ctx context.Context, thread string, preview bool, p
 		if err := tx.desktop(ctx, &a, *page, preview); err != nil {
 			return Activity{}, err
 		}
+		if page.Workflow != nil {
+			w, err := loadWorkflow(ctx, tx.Tx, *page.Workflow, preview)
+			if err != nil {
+				return Activity{}, err
+			}
+			a.Workflow = &w
+		}
+		if len(agents) > 0 {
+			a.LastPost = make(map[string]string)
+			for _, agent := range agents {
+				var created string
+				err := tx.QueryRowContext(ctx, `SELECT created FROM entries WHERE agent=? ORDER BY id DESC LIMIT 1`, agent).Scan(&created)
+				if err == nil {
+					a.LastPost[agent] = created
+				} else if !errors.Is(err, sql.ErrNoRows) {
+					return Activity{}, err
+				}
+			}
+		}
 	}
 	if err := tx.draftQueue(ctx, &a, drafts); err != nil {
 		return Activity{}, err
 	}
-	if a.Inbox.Filter != "" || (a.Board != nil && a.HandoffRev == 0) {
+	if a.Inbox.Filter != "" || ((a.Board != nil || a.Workflow != nil) && a.HandoffRev == 0) {
 		return a, nil
 	}
 	selectEntry := `SELECT thread,rev,agent,kind,CASE WHEN ?1 THEN body ELSE '' END,recipient,created,` + tx.ackColumns() + ` FROM entries WHERE thread=?2`
@@ -128,7 +153,7 @@ func (s *Store) ReadActivity(ctx context.Context, thread string, preview bool, p
 	if a.HandoffRev != 0 && (len(a.Entries) == 0 || a.Entries[0].Rev != a.HandoffRev) {
 		return Activity{}, errors.New("targeted handoff not found on this thread")
 	}
-	if a.Board != nil {
+	if a.Board != nil || a.Workflow != nil {
 		return a, nil // No thread sidebar or unrelated posts in the inspector.
 	}
 	if page != nil && preview {

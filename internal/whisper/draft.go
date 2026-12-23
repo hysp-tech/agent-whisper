@@ -20,6 +20,19 @@ type Proposal struct {
 }
 
 func (s *Store) Propose(ctx context.Context, p Publish) (Proposal, error) {
+	return s.propose(ctx, p, "")
+}
+
+// ProposeResponse refuses to compete with a fresh reply drafted while an
+// authorized desktop run was in progress. Check in the same guarded INSERT.
+func (s *Store) ProposeResponse(ctx context.Context, p Publish) (Proposal, error) {
+	if p.Kind != "ack" {
+		return Proposal{}, errors.New("expected a handoff acknowledgement")
+	}
+	return s.propose(ctx, p, ` AND NOT EXISTS (SELECT 1 FROM drafts WHERE thread=?1 AND base=?2 AND kind='ack' AND handoff_rev=?7)`)
+}
+
+func (s *Store) propose(ctx context.Context, p Publish, guard string) (Proposal, error) {
 	if s.readOnly {
 		return Proposal{}, errors.New("read-only space")
 	}
@@ -28,8 +41,11 @@ func (s *Store) Propose(ctx context.Context, p Publish) (Proposal, error) {
 	}
 	var id int64
 	err := s.db.QueryRowContext(ctx, `INSERT INTO drafts(thread,base,agent,kind,body,recipient,handoff_rev,status)
-		SELECT ?1,?2,?3,?4,?5,?6,?7,?8`+writeGuard+` RETURNING id`, p.args(s.agent)...).Scan(&id)
+		SELECT ?1,?2,?3,?4,?5,?6,?7,?8`+writeGuard+guard+` RETURNING id`, p.args(s.agent)...).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
+		if guard != "" {
+			return Proposal{}, ErrConflict
+		}
 		return Proposal{}, p.rejection(ctx, s.db)
 	}
 	if err != nil {
@@ -99,6 +115,9 @@ func (s *Store) Resolve(ctx context.Context, d Draft, approved *string) (Entry, 
 			return Entry{}, d.rejection(ctx, tx)
 		}
 		if err != nil {
+			return Entry{}, err
+		}
+		if err := bindStep(ctx, tx, d, e); err != nil {
 			return Entry{}, err
 		}
 	}

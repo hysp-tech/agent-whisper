@@ -66,7 +66,7 @@ Each conversation keeps a separate cursor per thread. Switching back resumes whe
 
 ## Delegate and collect results
 
-**Upgrading to 0.13:** rebuild at the same path and reopen the dashboard. From 0.12, no MCP restart, configuration change or database migration is needed for the new board. From 0.7–0.11, also restart project MCP servers or clients and run `whisper doctor` to load the delegation tools. Expect seven tools for writers, six for review-only, four for read-only. Existing handoffs appear automatically. Prompt notices default to **off**.
+**Upgrading to 0.15:** rebuild at the same path and reopen the dashboard. Use the updated binary for `whisper review` in Terminal too: older reviewers can publish a draft without linking it to its workflow. From 0.12–0.14, [workflows](#multi-agent-workflows) need no MCP restart, configuration change or manual database migration. From 0.7–0.11, also restart project MCP servers or clients and run `whisper doctor` to load the delegation tools. Expect seven tools for writers, six for review-only, four for read-only. Existing handoffs appear automatically. Prompt notices default to **off**.
 
 Try this in two project sessions with review or write access:
 
@@ -99,7 +99,7 @@ On macOS, run `whisper desktop` in the project or a subdirectory. This opens **A
 - **Handoffs:** click a targeted handoff to see the original brief, responses and linked draft IDs. **Show in thread** jumps to the surrounding history. The sidebar pages through eight briefs at a time; the selected exchange stays open as new entries arrive. Status comes only from published acknowledgements, not drafts or reads.
 - **Review queue:** all threads, metadata only until you open one draft. Check its source, audience, retention and any linked handoff. Edit the text if needed, choose **Preview**, read the exact quoted version, type the displayed code and click **Publish**. Back lets you revise again with a new preview. Cancel or close to keep the original; **Discard** requires a second click. If another writer advances the thread, approval fails without rebasing. Reconcile and propose again.
 
-The visible window refreshes every two seconds except while composing or reviewing a draft. Polling is read-only. Saving or opening a draft or explicitly marking inbox items can upgrade a pre-0.7 database just like `whisper review`. Closing the window ends the dashboard process. It does not listen on a port, start agents, execute handoffs or change client settings. The confirmation code guards against accidental approval, not other processes with access to your account.
+The visible window refreshes every two seconds except while a dialog is open. Polling is read-only. Saving or opening a draft or explicitly marking inbox items can upgrade a pre-0.7 database just like `whisper review`. The dashboard does not listen on a port or change client settings. Only **Authorize & run** starts a CLI. Confirmation codes guard against accidental approval, not other processes with access to your account.
 
 ### Workspace board
 
@@ -123,6 +123,42 @@ To assign from the board, choose **Assign work**. Filters preselect the thread a
 
 On a completed or declined exchange, **Assign follow-up** starts a new `user` draft. Choose the recipient explicitly and keep the same thread or select a new one. The composer includes a plain-text pointer to the original thread, handoff and report revisions, not the report text. You can edit it during review. This does not reopen the old assignment, mark the result reviewed or grant execution permission.
 
+### Multi-agent workflows
+
+Use **Workflows → ＋ New workflow** to collect independent answers and assign one final recommendation. Connect two to four distinct project agents with review-only or read/write access. Read-only agents can't propose replies.
+
+1. Pick a unique lowercase name (up to 48 characters), such as `csv-export`. Enter a shared objective: “What should a CSV export with zero rows return: a header or an empty file?”
+2. Give `claude` a focus (“Assess compatibility with downstream importers”) and `codex` another (“Propose an implementation and a regression test”). Leave a focus blank to skip that agent. **Create drafts** saves all the private briefs together or none if a thread is taken or a brief is invalid. Each asks for evidence without commands or edits.
+3. Review, edit and publish each draft separately. The new threads, `csv-export-claude` and `csv-export-codex`, can progress in parallel. Choose **Open handoff** for [dispatch](#dispatch-a-handoff) or a [manual prompt](#assign-work-and-review-the-result). Publishing an acceptance does not authorize work. To retry a discarded assignment, choose **Replace draft** and write a new brief for the same recipient.
+4. Read each published completion or decline and choose **Mark result reviewed**. Marks from the board or inbox count too. An acceptance is not a result. If every agent declines, there is nothing to synthesize.
+5. Choose **Draft synthesis…** and select an eligible recipient. The proposed brief for `csv-export-summary` copies the **published** briefs and reviewed reports with their source threads and revisions. Check the text before sharing it. If it exceeds 4096 UTF-8 bytes, shorten it yourself; nothing is silently dropped. Save and review the draft, then publish, authorize and review the final handoff just like the others. If you discard the synthesis draft, you can replace it and choose a different recipient.
+
+The workflow list and step links persist locally in the project's plaintext `context.sqlite`. They are not MCP tools or shared context. Published entries are visible to **all** space readers, and dispatch sends the approved prompt to the chosen CLI. Creating a workflow never starts a run or schedules a later one.
+
+### Dispatch a handoff
+
+Dispatch starts a **new CLI process**, not an existing chat or Claude Desktop session. It requires a matching review-only or read/write project connection and a trusted CLI installed outside the project. Sign in with that CLI in Terminal first, then run `whisper desktop` from the same shell. No Follow hook is required.
+
+**CLI available** means the dashboard found an executable on `PATH`. It does not check sign-in, version, provider availability or an open session. **Recent activity** means a publication under that label anywhere in the project or a recorded Follow prompt check in the last 15 minutes. Neither indicator starts a client.
+
+| Recipient | Pending decision | Accepted work |
+| --- | --- | --- |
+| `claude` (Claude Code) | Text only | Text only, or explicitly allow project reads |
+| `codex` (Codex CLI) | Text only | Text only |
+| Cursor, Gemini CLI or missing CLI | Manual prompt | Manual prompt |
+
+1. Open a published **Pending** card. Choose **Preview decision…** to request an acceptance or decline, not the work itself. Check the thread, revisions, executable, access and prompt. **Cancel** sends nothing. To proceed, type the displayed code and choose **Authorize & run**. A preview expires after five minutes and authorizes only one run.
+2. Watch **Latest runs** or the card. Open the returned draft, check its explanation and decide whether to publish it. A published decline moves the card to **Results**. A published acceptance makes work available but does not run it.
+3. Open the **Accepted** card. Choose **Preview work · text only…** for a self-contained task, or **Preview work · read project…** for a trusted Claude Code file review. Check and authorize this run separately. Review the completion draft and verify its evidence before publishing. A run never publishes, even for a writer.
+
+**What leaves the project?** Whisper sends the displayed prompt to the CLI on standard input. It includes the original published handoff and, for work, its published acceptance. It excludes other posts, private drafts and chat history. Include necessary context in the brief itself: a reference to another revision does not fetch its text. Text-only runs start in a temporary directory with tools restricted. Project-read runs start in the project root and request only Claude's Read, Glob and Grep tools. Neither mode authorizes edits or shell commands.
+
+**Trust and cost.** The CLI runs under your account. Restrictions rely on the installed CLI, not a separate OS sandbox provided by Whisper. Its provider may receive the prompt and, for file reviews, sensitive file contents. Normal charges and provider retention policies may apply. Only grant project reads where that is appropriate. Returned drafts stay in local plaintext storage until reviewed and resolved; they don't expire automatically.
+
+**Stopping and retrying.** Each window shows its latest run per agent. **Stop run**, closing that window normally or reaching the five-minute limit cancels active runs. Stopping cannot retract data already sent. Run status lasts only for that window; saved drafts survive closing. Only one dispatch per agent per project can run across dashboard windows. Use separate threads for parallel work.
+
+If the thread advances, another current response draft appears or access is lost, Whisper won't silently rebase or overwrite a response. Check the exchange and review queue before trying again. A blocked, malformed or oversized reply produces no draft. If the CLI fails, check its version and sign-in in Terminal. For **CLI missing**, check `command -v claude` or `command -v codex`, then reopen the dashboard. You can always use the [manual prompt](#assign-work-and-review-the-result) with a connected recipient instead.
+
 ### Inbox and notifications
 
 Choose **Inbox** in the sidebar. Each tab spans this project's threads, newest update first, 20 items per page. The tabs overlap: a completion can be both a new post and a result to review.
@@ -139,7 +175,7 @@ While open, the dashboard shows in-window counts for new posts and pending draft
 
 1. Choose **Assign work** and select an existing thread or name a new one. Pick a recognized project client with review-only or read/write access. A read-only connection (including global Claude Desktop Chat) cannot propose a response. If no client qualifies, check the project and binary path with `whisper status`.
 2. Fill in **Objective**, **Constraints** and **Evidence requested** (the same format as `whisper_delegate`), or switch to **Plain brief**. The 4096 UTF-8 byte limit includes headings and any follow-up reference. **Cancel** saves nothing. **Save draft & preview** checks the recipient settings and thread revision, saves a local `user` → recipient draft, then opens review. If the thread changed, copy your text before cancelling and read the new entries. Once saved, closing review keeps the original in the queue. Use **Back** to edit or discard. Only **Publish** with the displayed code shares the brief with all readers.
-3. In the opened handoff, click **Select prompt**, press **⌘C**, then paste into the recipient's project session. This prompt points to the exact thread and handoff revision, not the contents of the brief. It asks the recipient to use `whisper_propose` for an acceptance or decline, not to run the task. Follow may also supply context on a future prompt; it does not wake the recipient.
+3. For a new CLI run, use [dispatch](#dispatch-a-handoff). To use an existing chat instead, click **Select prompt**, press **⌘C**, then paste into the recipient's project session. This prompt points to the exact thread and handoff revision, not the contents of the brief. It asks the recipient to use `whisper_propose` for an acceptance or decline, not to run the task. Follow may also supply context on a future prompt; it does not wake the recipient.
 4. Open the response draft below the brief or in **Review queue**. Verify the original handoff, status and explanation. If you publish an acceptance, authorize any work separately in the recipient's client. When the work is finished, use **Request a result** to ask for a completion draft with evidence. Review it the same way. A writer can still publish directly when authorized; the dashboard displays its linked report without creating another draft.
 
 `completed` is a report, not verification. Check the results yourself. A normal message saying “done” does not count. If the agent only replied in chat, ask for the linked `ack` draft using the handoff prompt. If the client lacks `whisper_propose`, [diagnose missing tools](#diagnose-missing-tools).

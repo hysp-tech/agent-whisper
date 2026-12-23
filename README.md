@@ -54,7 +54,7 @@ With Codex, Claude Code and Gemini CLI connected to the same project in review o
 2. In each recipient session, ask for `whisper_queue` with `lane: "incoming"`, then `whisper_resume` for the brief. Ask for an acceptance or decline draft. Review it before publishing. **Authorize any work separately in that session.**
 3. After the work, have each recipient draft a `completed` acknowledgement with evidence, linked to the original handoff. Publish the reviewed results. Ask Codex: “Check `whisper_queue` with `lane: "results"`. Resume both threads, compare the reports and cite their revisions.”
 
-No agent is launched. For optional queue notices on the next prompt, use `whisper pickup claude on` and/or `whisper pickup codex on` with managed Follow. [Setup, upgrade and example prompts](docs/setup.md#delegate-and-collect-results) · [Protocol](docs/0001-context-exchange.md#5-check-work-and-results--whisper_queue)
+Delegation never launches an agent. For optional queue notices on the next prompt, use `whisper pickup claude on` and/or `whisper pickup codex on` with managed Follow. [Setup, upgrade and example prompts](docs/setup.md#delegate-and-collect-results) · [Protocol](docs/0001-context-exchange.md#5-check-work-and-results--whisper_queue)
 
 ### Manual alternative
 
@@ -97,7 +97,23 @@ Open **Inbox** to see **New activity** across all project threads, **Waiting** f
 2. In the handoff, select the response prompt, copy with **⌘C** and paste into Claude **Code** in this project. Open the resulting draft in the dashboard. Publishing an acceptance changes **pending** to **accepted**.
 3. Tell Claude directly what work you authorize. Once finished, use the handoff’s result prompt to request a completion draft. Check the evidence before publishing it. Choose **Assign follow-up** to ask another agent about this result with a reference to the exact revision.
 
-Assignments are visible to all space readers. They do not start agents or authorize execution. No local web server, new MCP permissions, or separate app install. [Desktop requirements and review flow](docs/setup.md#desktop-dashboard).
+Publishing an assignment shares it with all space readers. It does not start an agent or authorize work. [Desktop requirements and review flow](docs/setup.md#desktop-dashboard).
+
+### Dispatch from the board (optional)
+
+Instead of copying prompts, start a **fresh Claude Code or Codex CLI run** from the handoff. Try a self-contained brief: “For a CSV with columns `id,name` and zero rows, compare returning just the header with returning an empty file. Recommend one and explain why.”
+
+1. Publish the brief to `claude` or `codex`. Open its **Pending** card and choose **Preview decision…**. Check the executable, scope and exact prompt, type the displayed code and choose **Authorize & run**.
+2. Review the private decision draft. Publishing a decline ends the exchange. Publishing an acceptance moves it to **Accepted** but starts nothing.
+3. Choose **Preview work · text only…** and authorize this second run. Review the returned evidence before publishing the result. For accepted file reviews, Claude Code also offers **Preview work · read project…**.
+
+These runs can send data to the CLI provider and incur charges. They don't resume an existing chat. Cursor and Gemini still use the manual prompt. [Access, cancellation and troubleshooting](docs/setup.md#dispatch-a-handoff)
+
+### Ask several agents one question
+
+Choose **Workflows → ＋ New workflow**. For example, name it `csv-export` and ask: “What should a CSV export with zero rows return: a header or an empty file?” Give Claude the importer compatibility review and ask Codex for an implementation and regression test.
+
+**Create drafts** gives each agent a separate thread. Review and publish each brief, then use dispatch or a manual prompt. After you mark every result reviewed, including any declines, choose **Draft synthesis…** to ask one agent for a recommendation grounded in the published briefs and reports. At least one agent must have completed the work. Nothing runs or publishes automatically. [Multi-agent workflows](docs/setup.md#multi-agent-workflows)
 
 ### Watch a handoff
 
