@@ -32,7 +32,13 @@ const (
 )
 
 func (p Project) serverArgs(c client, access Access) []string {
-	args := []string{"-space", p.Space, "-agent", c.name}
+	agent := c.name
+	// Preserve the original desktop reader. Only review mode opts into the
+	// same recipient identity as Claude Code, required for linked replies.
+	if c.name == "desktop" && access == ReviewOnly {
+		agent = "claude"
+	}
+	args := []string{"-space", p.Space, "-agent", agent}
 	if access == ReviewOnly {
 		args = append(args, "-review-only")
 	} else if access == Reader {

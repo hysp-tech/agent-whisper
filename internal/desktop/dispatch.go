@@ -68,7 +68,7 @@ func (s *session) plan(ctx context.Context, r request) (*dispatchPlan, error) {
 	} else if len(v.Entries) != 1 || r.ReadProject {
 		return nil, errors.New("only a pending decision or accepted work can be dispatched; file access requires acceptance")
 	}
-	if !slices.ContainsFunc(v.Agents, func(a agent) bool { return a.Name == h.To && a.CanAssign }) {
+	if !slices.ContainsFunc(v.Agents, func(a agent) bool { return a.Name == h.To && a.ProjectDrafts }) {
 		return nil, errors.New("recipient needs a matching project connection with draft access")
 	}
 	if j := s.jobs[h.To]; j != nil && j.done != nil {

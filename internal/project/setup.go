@@ -92,7 +92,7 @@ func (p Project) Discover() (*Setup, error) {
 		s.Choices = append(s.Choices, choice)
 	}
 	if runtime.GOOS == "darwin" {
-		s.Choices = append(s.Choices, Choice{Name: "desktop", Label: "Claude Desktop Chat (global, read-only)", Detected: detected("desktop"), Access: Reader})
+		s.Choices = append(s.Choices, Choice{Name: "desktop", Label: "Claude Desktop Chat (global)", Detected: detected("desktop"), Access: Reader})
 	}
 	return s, nil
 }
@@ -102,6 +102,13 @@ func (s *Setup) Thread() string {
 		return s.current.Thread
 	}
 	return "main"
+}
+
+func (s *Setup) ThreadFor(name string) string {
+	if thread := s.current.ThreadFor(name); thread != "" {
+		return thread
+	}
+	return s.Thread()
 }
 
 func setupClient(name string) (client, error) {
@@ -133,6 +140,7 @@ type SetupPlan struct {
 	binding               edit
 	removeBinding         bool
 	Preview, Confirmation string
+	PreviousChatAccess    Access
 }
 
 func (s *Setup) Plan() (*SetupPlan, error) {
@@ -153,11 +161,27 @@ func (s *Setup) Plan() (*SetupPlan, error) {
 			return nil, err
 		}
 		if c.name == "desktop" {
-			if choice.Access != Reader {
-				return nil, errors.New("Desktop Chat must be read-only")
+			if choice.Receive || choice.Auto {
+				return nil, errors.New("Desktop Chat does not support prompt hooks")
 			}
+			edits, previous, err := p.planChat(c, choice.Access)
+			if err != nil {
+				return nil, err
+			}
+			if choice.Existing != "" && choice.Existing != previous {
+				return nil, errors.New("Desktop Chat settings changed; retry setup")
+			}
+			plan.PreviousChatAccess = previous
+			fmt.Fprintf(&out, "  %s: %s → %s\n", choice.Label, previous, choice.Access)
 			out.WriteString("  GLOBAL: unrelated Claude Desktop chats can read every published thread in this space.\n")
+			if choice.Access == ReviewOnly {
+				out.WriteString("  All chats can draft replies and handoffs as claude, sharing Claude Code’s inbox. Only you can publish these drafts.\n")
+			}
+			out.WriteString("  No Chat publishing or hooks. The dashboard will recheck this global connection.\n")
+			plan.targets = append(plan.targets, c)
+			plan.edits = append(plan.edits, edits...)
 			global = true
+			continue
 		}
 		e, _, err := p.planServer(c, choice.Access)
 		if err != nil {
@@ -190,7 +214,7 @@ func (s *Setup) Plan() (*SetupPlan, error) {
 			return nil, err
 		}
 		plan.edits = append(plan.edits, hook)
-		fmt.Fprintf(&out, "    UserPromptSubmit: receive %s\n", s.Thread())
+		fmt.Fprintf(&out, "    UserPromptSubmit: receive %s\n", s.ThreadFor(c.name))
 		if b.PicksUp(c.name) {
 			out.WriteString("    Keep queue pickup: handoff and result metadata across threads\n")
 		}
@@ -212,7 +236,11 @@ func (s *Setup) Plan() (*SetupPlan, error) {
 		if len(b.Agents) == 0 {
 			plan.removeBinding = true
 		} else {
-			b.Thread = s.Thread()
+			destinations := make(map[string]string)
+			for _, agent := range b.Agents {
+				destinations[agent] = s.ThreadFor(agent)
+			}
+			b.setThreads(destinations)
 			b.AutoRoot = ""
 			if len(b.Automatic) > 0 {
 				b.AutoRoot = p.Root

@@ -49,9 +49,15 @@ func insertStepDraft(ctx context.Context, tx *sql.Tx, thread, to, text string) (
 	if !ValidLabel(to) || to == "user" {
 		return 0, errors.New("choose another agent")
 	}
+	// A named empty thread is taken even without entries or pending drafts.
+	if _, err := tx.ExecContext(ctx, createThreads); err != nil {
+		return 0, err
+	}
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO drafts(thread,base,agent,kind,body,recipient,handoff_rev,status)
-		SELECT ?1,?2,?3,?4,?5,?6,?7,?8`+writeGuard+` AND NOT EXISTS(SELECT 1 FROM drafts WHERE thread=?1) RETURNING id`, p.args("user")...).Scan(&id)
+		SELECT ?1,?2,?3,?4,?5,?6,?7,?8`+writeGuard+`
+		AND NOT EXISTS(SELECT 1 FROM drafts WHERE thread=?1)
+		AND NOT EXISTS(SELECT 1 FROM desktop_threads WHERE name=?1) RETURNING id`, p.args("user")...).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, fmt.Errorf("thread #%s is already in use; choose another name", thread)
 	}

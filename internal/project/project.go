@@ -127,12 +127,13 @@ func executable() (string, error) {
 }
 
 type Binding struct {
-	Thread     string   `json:"thread"`
-	Agents     []string `json:"agents"`
-	Automatic  []string `json:"automatic,omitempty"`
-	AutoRoot   string   `json:"auto_root,omitempty"`
-	Pickup     []string `json:"pickup,omitempty"`
-	PickupRoot string   `json:"pickup_root,omitempty"`
+	Thread     string            `json:"thread,omitempty"`
+	Threads    map[string]string `json:"threads,omitempty"`
+	Agents     []string          `json:"agents"`
+	Automatic  []string          `json:"automatic,omitempty"`
+	AutoRoot   string            `json:"auto_root,omitempty"`
+	Pickup     []string          `json:"pickup,omitempty"`
+	PickupRoot string            `json:"pickup_root,omitempty"`
 }
 
 const bindingFile = "follow.json"
@@ -153,7 +154,16 @@ func decodeBinding(data []byte) (Binding, error) {
 	if err := json.Unmarshal(data, &b); err != nil {
 		return Binding{}, err
 	}
-	if !whisper.ValidLabel(b.Thread) {
+	if len(b.Threads) != 0 {
+		if b.Thread != "" || len(b.Threads) != len(b.Agents) {
+			return Binding{}, errors.New("invalid split follow binding")
+		}
+		for _, agent := range b.Agents {
+			if !whisper.ValidLabel(b.Threads[agent]) {
+				return Binding{}, errors.New("invalid follow thread")
+			}
+		}
+	} else if !whisper.ValidLabel(b.Thread) {
 		return Binding{}, errors.New("invalid follow thread")
 	}
 	if len(b.Agents) == 0 || (len(b.Automatic) > 0 && !filepath.IsAbs(b.AutoRoot)) || (len(b.Pickup) > 0 && !filepath.IsAbs(b.PickupRoot)) {
@@ -249,6 +259,9 @@ func (p Project) SetPickup(agent string, on bool) error {
 
 func (b Binding) ThreadFor(agent string) string {
 	if slices.Contains(b.Agents, agent) {
+		if len(b.Threads) > 0 {
+			return b.Threads[agent]
+		}
 		return b.Thread
 	}
 	return ""
@@ -331,7 +344,7 @@ func (p Project) Probe(agent string) (string, error) {
 		if b.ThreadFor(agent) == "" || e.after != nil {
 			return "", fmt.Errorf("no active managed hook for %s; connect and follow a thread first", agent)
 		}
-		return follow.ArmProbe(p.Space, agent, b.Thread)
+		return follow.ArmProbe(p.Space, agent, b.ThreadFor(agent))
 	}
 	return "", errors.New("probe requires claude or codex")
 }
@@ -342,18 +355,20 @@ func (p Project) Status() (string, error) {
 		return "", err
 	}
 	var out strings.Builder
-	var head int64
-	if b.Thread != "" {
-		s, err := whisper.Open(p.Space, "local", true)
+	var store *whisper.Store
+	if len(b.Agents) != 0 {
+		store, err = whisper.Open(p.Space, "local", true)
 		if err != nil {
 			return "", err
 		}
-		defer s.Close()
-		head, err = s.Head(context.Background(), b.Thread)
-		if err != nil {
-			return "", err
+		defer store.Close()
+		if b.Thread != "" {
+			head, err := store.Head(context.Background(), b.Thread)
+			if err != nil {
+				return "", err
+			}
+			fmt.Fprintf(&out, "Thread: %s at r%d\n", b.Thread, head)
 		}
-		fmt.Fprintf(&out, "Thread: %s at r%d\n", b.Thread, head)
 	}
 	for _, c := range clients {
 		a, err := p.agentStatus(c, b)
@@ -375,6 +390,10 @@ func (p Project) Status() (string, error) {
 				} else if a.Pickup {
 					out.WriteString("; queue pickup ON")
 				}
+				head, err := store.Head(context.Background(), a.Thread)
+				if err != nil {
+					return "", err
+				}
 				writeObservation(&out, a.Observation, head)
 			} else {
 				fmt.Fprint(&out, "; follow hook missing")
@@ -382,7 +401,7 @@ func (p Project) Status() (string, error) {
 		}
 		out.WriteByte('\n')
 	}
-	if b.Thread == "" {
+	if len(b.Agents) == 0 {
 		out.WriteString("Follow: off\n")
 	} else {
 		out.WriteString("Hook output does not confirm model receipt. Try 'whisper probe claude' or 'whisper probe codex'.\n")

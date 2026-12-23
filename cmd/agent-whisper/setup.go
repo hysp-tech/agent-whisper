@@ -131,7 +131,31 @@ func choose(s *project.Setup, in *bufio.Scanner, out io.Writer, defaults string)
 	}
 	for i := range s.Choices {
 		c := &s.Choices[i]
-		if !c.Selected || c.Name == "desktop" {
+		if !c.Selected {
+			continue
+		}
+		if c.Name == "desktop" {
+			current, err := s.ChatAccess()
+			if err != nil {
+				return err
+			}
+			c.Existing = current
+			fallback := "read"
+			if current == project.ReviewOnly {
+				fallback = "review"
+			}
+			mode, err := ask(c.Label+" — read only (read) or draft as claude for your approval (review)", fallback)
+			if err != nil {
+				return err
+			}
+			switch mode {
+			case "read":
+				c.Access = project.Reader
+			case "review":
+				c.Access = project.ReviewOnly
+			default:
+				return errors.New("expected read or review for Desktop Chat")
+			}
 			continue
 		}
 		if c.Conflict() {
@@ -163,7 +187,7 @@ func choose(s *project.Setup, in *bufio.Scanner, out io.Writer, defaults string)
 		if c.Auto {
 			mode = "auto"
 		}
-		prompt := c.Label + " — updates on " + s.Thread() + ": off, receive"
+		prompt := c.Label + " — updates on " + s.ThreadFor(c.Name) + ": off, receive"
 		if c.Access == project.Writer {
 			prompt += ", or auto (receive and publish marked summaries without review)"
 		}

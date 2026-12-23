@@ -389,6 +389,34 @@ func TestDesktopInboxActions(t *testing.T) {
 	}
 }
 
+func TestAssignmentOptionalSections(t *testing.T) {
+	s, claude := fixture(t)
+	ctx := t.Context()
+	if _, err := s.project.Connect("claude", project.ReviewOnly, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ thread, constraints, evidence, want string }{
+		{"objective-only", "", "", "Objective: Check export"},
+		{"constraints-only", "Read only", "", "Objective: Check export\nConstraints: Read only"},
+		{"evidence-only", " \t", "Cite lines", "Objective: Check export\nEvidence requested: Cite lines"},
+		{"whitespace", "\n", "\u00a0", "Objective: Check export"},
+	} {
+		t.Run(tc.thread, func(t *testing.T) {
+			p, err := s.assign(ctx, request{Thread: tc.thread, To: "claude", Objective: "Check export", Constraints: tc.constraints, Evidence: tc.evidence})
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := s.inspect(ctx, p.ID)
+			if err != nil || d.Draft.Text != tc.want || d.Head != 0 {
+				t.Fatal(d, err)
+			}
+		})
+	}
+	if q, err := claude.Queue(ctx, whisper.QueueQuery{}); err != nil || len(q.Items) != 0 {
+		t.Fatal(q, err)
+	}
+}
+
 func TestStructuredAssignmentFromBoard(t *testing.T) {
 	s, claude := fixture(t)
 	ctx := t.Context()
@@ -400,7 +428,7 @@ func TestStructuredAssignmentFromBoard(t *testing.T) {
 	const raw = `{"Action":"assign","Thread":"new-task","Base":0,"To":"claude","Objective":"Check export","Constraints":"Read only","Evidence":"Cite lines"}`
 	for _, bad := range []string{
 		strings.Replace(raw, "claude", "cursor", 1), strings.Replace(raw, "new-task", "New task", 1),
-		strings.Replace(raw, "Read only", " ", 1), strings.Replace(raw, "Cite lines", strings.Repeat("界", 1360), 1),
+		strings.Replace(raw, "Check export", " ", 1), strings.Replace(raw, "Cite lines", strings.Repeat("界", 1360), 1),
 		strings.Replace(raw, `"Base":0`, `"Base":0,"Text":"other"`, 1),
 	} {
 		if reply := s.respond(bad); strings.Contains(reply, `"Error":""`) {
@@ -473,5 +501,50 @@ func TestWorkflowBridge(t *testing.T) {
 	}
 	if s.preview != nil || len(s.jobs) != 0 {
 		t.Fatal("started a run")
+	}
+}
+
+func TestThreadPostWithoutAgentConnection(t *testing.T) {
+	s, writer := fixture(t)
+	ctx := t.Context()
+	if _, err := s.handle(ctx, request{Action: "createThread", Thread: "notes", Settings: whisper.ThreadSettings{Pinned: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.handle(ctx, request{Action: "editThread", Thread: "notes", Settings: whisper.ThreadSettings{Description: "local", Version: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	text := "Decision for everyone"
+	r := request{Action: "post", Thread: "notes", Text: &text}
+	proposal, err := s.handle(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.snapshot(ctx, request{Thread: "notes"})
+	if err != nil || v.Head != 0 || v.Pending != 1 || len(v.Agents) != 0 || v.Threads[1].Description != "local" {
+		t.Fatal(v, err)
+	}
+	d, err := s.inspect(ctx, proposal.(whisper.Proposal).ID)
+	if err != nil || d.Draft.Agent != "user" || d.Draft.Kind != "message" || d.Draft.To != "" {
+		t.Fatal(d, err)
+	}
+	if _, err := s.handle(ctx, request{Action: "publish", Token: d.Token}); err == nil {
+		t.Fatal("published without preview")
+	}
+	preview, err := s.handle(ctx, request{Action: "preview", Token: d.Token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := preview.(review)
+	if _, err := writer.Publish(ctx, whisper.Publish{Thread: "notes", Kind: "message", Text: "advanced"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.handle(ctx, request{Action: "publish", Token: p.Token, Code: p.Code}); !errors.Is(err, whisper.ErrConflict) {
+		t.Fatal(err)
+	}
+	if _, err := s.handle(ctx, r); !errors.Is(err, whisper.ErrConflict) {
+		t.Fatal(err)
+	}
+	if count, err := writer.DraftCount(ctx); err != nil || count != 1 {
+		t.Fatal(count, err)
 	}
 }

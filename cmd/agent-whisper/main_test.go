@@ -61,6 +61,30 @@ func TestHandoff(t *testing.T) {
 		}
 	}
 	claude := connect("claude")
+	checkHandoffTools := func(session *mcp.ClientSession, want int) {
+		t.Helper()
+		tools, err := session.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded := 0
+		for _, tool := range tools.Tools {
+			if tool.Meta["anthropic/alwaysLoad"] == true {
+				switch tool.Name {
+				case "whisper_handoffs", "whisper_resume", "whisper_propose":
+					loaded++
+				default:
+					t.Fatalf("unexpected upfront tool %s", tool.Name)
+				}
+			}
+		}
+		if loaded != want {
+			t.Fatalf("got %d upfront handoff tools, want %d", loaded, want)
+		}
+	}
+	checkHandoffTools(claude, 3)
+	checkHandoffTools(connect("claude", "-review-only"), 3)
+	checkHandoffTools(connect("claude", "-read-only"), 2)
 	var first whisper.Entry
 	call(claude, "whisper_publish", map[string]any{
 		"thread": "export", "base": 0, "kind": "handoff", "to": "codex",
@@ -70,6 +94,7 @@ func TestHandoff(t *testing.T) {
 		t.Fatal(first)
 	}
 	codex := connect("codex")
+	checkHandoffTools(codex, 0)
 	var hits whisper.Matches
 	call(codex, "whisper_find", whisper.Find{Agent: "claude", To: "codex", Query: "csv"}, &hits)
 	if len(hits.Entries) != 1 || hits.Entries[0] != first {

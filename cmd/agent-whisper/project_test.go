@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hysp-tech/agent-whisper/internal/project"
 	"github.com/hysp-tech/agent-whisper/internal/whisper"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pelletier/go-toml/v2"
@@ -200,6 +201,28 @@ func TestProjectOnboarding(t *testing.T) {
 	}
 	run("follow", "export")
 	if got := prompt(); !strings.Contains(got, "New test passes") || strings.Contains(got, "CSV") {
+		t.Fatal(got)
+	}
+	// The desktop changes only the private binding. Exercise the generated
+	// prompt command with different destinations and a per-agent probe.
+	t.Chdir(root)
+	p, err := project.Locate(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Binary = spec.Command
+	if err := p.SetSubscriptions("main", []project.SubscriptionChange{{Agent: "claude", From: "export", Follow: true}}); err != nil {
+		t.Fatal(err)
+	}
+	publish("main", 2, "Only on main")
+	publish("export", 2, "Only on export")
+	code = strings.Fields(run("probe", "claude"))[2]
+	for _, check := range []string{"status", "doctor"} {
+		if got := run(check); !strings.Contains(got, "following main") || !strings.Contains(got, "following export") || !strings.Contains(got, "Probe: pending") {
+			t.Fatal(got)
+		}
+	}
+	if got := prompt(); !strings.Contains(got, code) || !strings.Contains(got, "Only on main") || strings.Contains(got, "Only on export") {
 		t.Fatal(got)
 	}
 	if string(read(path)) != installed {

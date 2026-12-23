@@ -36,7 +36,7 @@ whisper setup -dry-run   # no files written or servers started
 whisper setup            # choose clients, review changes, approve, verify
 ```
 
-New project connections default to **review-only**: agents can read and propose, but only you can approve a draft in Terminal or Agent Whisper Desktop. Setup preserves existing MCP access. Claude Code and Codex can also receive new entries on each prompt. Cursor and Gemini CLI use MCP only. On macOS, **Claude Desktop Chat** is a separate, optional global reader, never selected by default. [Setup choices, files and removal](docs/setup.md).
+New project connections default to **review-only**: agents can read and propose, but only you can approve a draft in Terminal or Agent Whisper Desktop. Setup preserves existing MCP access. Claude Code and Codex can also receive new entries on each prompt. Cursor and Gemini CLI use MCP only. On macOS, **Claude Desktop Chat** is a separate, opt-in global connection. It defaults to read-only and can also draft replies for review. [Setup choices, files and removal](docs/setup.md).
 
 Review and enable the server and hooks in each host, then reload. Try a first handoff:
 
@@ -83,9 +83,13 @@ With Follow enabled, Claude's prompt hook can add the new result to its next tur
 From inside an initialized project, run:
 
 ```sh
-whisper desktop           # use the Follow thread, or main
+whisper desktop           # shared Follow destination, otherwise main
 whisper desktop export    # start on a specific thread
 ```
+
+**Using regular Claude Desktop Chat?** In the sidebar choose **Claude Desktop Chat… → Read & draft replies for review → Preview connection**. Review the global access, type `apply global`, then choose **Connect & verify**. Quit and reopen Claude. All chats with this connection can read every published thread and draft as `claude`, but cannot publish directly. [Chat setup and removal](docs/setup.md#claude-code-or-claude-desktop-chat)
+
+Click **＋** beside **Threads** to start an empty thread without assigning work. Choose **Post context** to draft an update yourself, or **Branch…** on an existing thread to copy selected posts into a new draft. Review before publishing. Use **Thread settings** to describe, pin or archive a thread. **Follow** lets Claude Code and Codex receive different threads on their next prompts. [Managing threads](docs/setup.md#manage-threads)
 
 Choose **Workspace board** to manage handoffs across the project. Each agent shows counts for pending work, accepted assignments and results awaiting your review. Click an agent to filter, or **+** to draft work for that agent. Open a card to inspect its full exchange, approve proposed replies, check a result or assign a follow-up without losing the board filters. Only published acknowledgements move cards. [Using the board](docs/setup.md#workspace-board)
 
@@ -93,8 +97,8 @@ Open **Inbox** to see **New activity** across all project threads, **Waiting** f
 
 **Assign work** to a project agent, then track its response alongside the original brief. For example:
 
-1. Choose `claude` and **New thread** → `csv-review`. Enter an objective (“Suggest one test for an empty CSV export”), constraints (“Don't change files”) and evidence (“Include the expected output”). Choose **Save draft & preview**. Check the destination and text, type the code, then **Publish**.
-2. In the handoff, select the response prompt, copy with **⌘C** and paste into Claude **Code** in this project. Open the resulting draft in the dashboard. Publishing an acceptance changes **pending** to **accepted**.
+1. Choose `claude` and **New thread** → `csv-review`. Enter an objective (“Suggest one test for an empty CSV export”). Optionally add constraints (“Don't change files”) or request evidence (“Include the expected output”). Choose **Save draft & preview**. Check the destination and text, type the code, then **Publish**.
+2. In the handoff, select the response prompt, copy with **⌘C** and paste into **Claude Desktop Chat** or **Claude Code** as indicated. Open the resulting draft in the dashboard. Publishing an acceptance changes **pending** to **accepted**.
 3. Tell Claude directly what work you authorize. Once finished, use the handoff’s result prompt to request a completion draft. Check the evidence before publishing it. Choose **Assign follow-up** to ask another agent about this result with a reference to the exact revision.
 
 Publishing an assignment shares it with all space readers. It does not start an agent or authorize work. [Desktop requirements and review flow](docs/setup.md#desktop-dashboard).
@@ -125,7 +129,7 @@ whisper watch -once            # print a single snapshot
 whisper watch -preview export  # pin the view to export and show published excerpts
 ```
 
-Watch shows project connections, each label’s last publication on this thread, prompt checks, the latest five entries, the three newest targeted handoffs and pending review IDs. These are recorded events, not online indicators. It follows the active thread, or `main` when Follow is off. **By default it shows metadata, not message text.** Draft bodies stay hidden even with `-preview`. Watch never starts an agent, publishes, or marks anything as read. [How to interpret the monitor](docs/setup.md#watch-a-project).
+Watch shows project connections, each label’s last publication on this thread, prompt checks, the latest five entries, the three newest targeted handoffs and pending review IDs. These are recorded events, not online indicators. It shows the shared Follow destination, or `main` when Follow is off or split. **By default it shows metadata, not message text.** Draft bodies stay hidden even with `-preview`. Watch never starts an agent, publishes, or marks anything as read. [How to interpret the monitor](docs/setup.md#watch-a-project).
 
 ### Did the other agent accept?
 

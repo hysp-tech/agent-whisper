@@ -3,7 +3,6 @@ package whisper
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 )
 
@@ -18,6 +17,19 @@ type Delegation struct {
 	Evidence    string `json:"evidence" jsonschema:"What the recipient should include in the result."`
 }
 
+// Brief formats the supplied sections without adding empty headings. Desktop
+// authors can omit constraints and evidence; MCP Delegate still requires both.
+func (d Delegation) Brief() string {
+	text := "Objective: " + d.Objective
+	if strings.TrimSpace(d.Constraints) != "" {
+		text += "\nConstraints: " + d.Constraints
+	}
+	if strings.TrimSpace(d.Evidence) != "" {
+		text += "\nEvidence requested: " + d.Evidence
+	}
+	return text
+}
+
 func (s *Store) Delegate(ctx context.Context, d Delegation) (Proposal, error) {
 	if !ValidLabel(d.To) || d.To == s.agent {
 		return Proposal{}, errors.New("delegate to a different valid agent label")
@@ -27,7 +39,7 @@ func (s *Store) Delegate(ctx context.Context, d Delegation) (Proposal, error) {
 	}
 	return s.Propose(ctx, Publish{
 		Thread: d.Thread, Base: d.Base, Kind: "handoff", To: d.To,
-		Text: fmt.Sprintf("Objective: %s\nConstraints: %s\nEvidence requested: %s", d.Objective, d.Constraints, d.Evidence),
+		Text: d.Brief(),
 	})
 }
 

@@ -148,6 +148,8 @@ article .link { margin-top:9px }
 #response h2 { margin:20px 0 8px }
 #response button { display:block; margin:8px 0; color:var(--violet) }
 #response button.primary { color:white }
+#response select { margin:0 0 8px }
+#chatResult { white-space:pre-wrap; color:var(--ink) }
 #response textarea { font:13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif; background:var(--paper) }
 .pager:not(:empty) { padding:15px 0; flex-wrap:wrap }
 .pager button { color:var(--violet); padding:6px 10px; font-size:12px }
@@ -163,13 +165,17 @@ dialog .scroll { flex:1 1 auto; padding:18px 24px; font-size:13px }
 .pair label { margin-top:0 }
 .pair select { text-overflow:ellipsis }
 #slug { width:100% }
-#slug[aria-invalid=true] { border-color:#a4323c }
+#slug[aria-invalid=true],#threadName[aria-invalid=true] { border-color:#a4323c }
 #slug[aria-invalid=true]+small { color:#a4323c }
 #destination { white-space:normal; min-width:0; max-width:55% }
 .format { margin-top:18px; background:var(--paper); gap:3px; padding:3px; width:fit-content; border-radius:9px }
 .format button { padding:5px 12px; border:0; font-size:12px; background:none; color:var(--muted) }
 .format button[aria-pressed=true] { background:white; color:var(--violet); box-shadow:0 1px 3px #1f164022 }
 #compose textarea { font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif }
+#briefOptions { margin:12px 0 }
+#briefOptions summary,#chatSummary { cursor:pointer; font-weight:600; color:var(--violet) }
+#saveHint { margin:0 }
+#save { flex:none }
 #compose .note { margin-bottom:0 }
 #reference { color:var(--violet); margin-top:10px }
 #meta { display:grid; grid-template-columns:85px minmax(0,1fr); gap:6px }
@@ -243,3 +249,28 @@ dialog footer { flex:none; padding:14px 24px; border-top:1px solid var(--line) }
 #focuses label span { min-width:65px }
 #compose.workflow .format { display:none }
 @media(max-width:1160px) { .inspecting #flowView { display:none } }
+
+/* Thread navigation and local controls */
+#addThread { width:26px; height:26px; text-align:center; padding:0; margin:0; color:var(--violet); background:var(--tint); font-size:17px }
+#addThread:hover { color:white; background:var(--violet) }
+#archive summary { cursor:pointer; color:var(--muted); font-size:12px; padding:9px 10px }
+.pin { color:var(--violet); font-size:14px }
+#feed { flex:1 }
+#threadTools { padding:17px 0; border-bottom:1px solid var(--line) }
+#description:not(:empty) { color:var(--muted); margin-bottom:13px; font-size:13px; unicode-bidi:plaintext }
+#threadTools .row { flex-wrap:wrap; gap:7px }
+#threadTools button { font-size:12px; padding:6px 10px }
+#post { background:var(--tint); color:var(--violet); border-color:transparent; font-weight:600 }
+#post:hover { background:#ded6ff }
+#editThread { margin-left:auto }
+#threadName { width:100% }
+#threadName[aria-invalid=true]+small,#descriptionLimit,#postBytes.over,#threadWarning { color:#a4323c }
+#threadWarning { margin-top:14px }
+#threadDialog input[type=checkbox] { accent-color:var(--violet); flex:none; margin:0 }
+#threadDialog label.row { cursor:pointer }
+#threadNameField label,#threadNameField[hidden]+label,#threadFields[hidden]+#postFields label { margin-top:0 }
+#sourcePosts label,#followers label { padding:11px 13px; border:1px solid var(--line); border-radius:9px; margin:10px 0 }
+#sourcePosts label:has(:checked),#followers label:has(:checked) { background:#f8f7ff; border-color:#b2a2ed }
+#sourcePosts .excerpt { font-weight:400; margin-top:3px }
+#threadDialog .note { margin-bottom:0 }
+@media(max-width:990px) { #threadTools button { padding:5px 7px } #editThread { margin-left:0 } }

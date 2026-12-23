@@ -28,6 +28,7 @@ type Activity struct {
 }
 
 type ThreadSummary struct {
+	ThreadSettings
 	Name string
 	Head int64
 	Seen int64 // desktop only, independent of Follow
@@ -199,13 +200,24 @@ func (tx snapshot) draftQueue(ctx context.Context, a *Activity, drafts int) erro
 	return rows.Err()
 }
 
-func (tx snapshot) threads(ctx context.Context, selected, marks string) ([]ThreadSummary, error) {
-	rows, err := tx.QueryContext(ctx, marks+` SELECT t.thread, max(head), coalesce(m.rev,0) FROM (
+func (tx snapshot) threads(ctx context.Context, selected, marks string, preview bool) ([]ThreadSummary, error) {
+	var exists bool
+	if err := tx.QueryRowContext(ctx, threadsExist).Scan(&exists); err != nil {
+		return nil, err
+	}
+	metadata := `, settings(name,description,pinned,archived,version) AS (SELECT '','',0,0,0 WHERE 0)`
+	if exists {
+		metadata = `, settings AS (SELECT * FROM desktop_threads)`
+	}
+	rows, err := tx.QueryContext(ctx, marks+metadata+` SELECT t.thread, max(head), coalesce(m.rev,0),
+		CASE WHEN ?2 THEN coalesce(s.description,'') ELSE '' END, coalesce(s.pinned,0), coalesce(s.archived,0), coalesce(s.version,0) FROM (
 		SELECT thread, max(rev) AS head FROM entries GROUP BY thread
 		UNION ALL SELECT DISTINCT thread, 0 FROM drafts
-		UNION ALL SELECT ?, 0 UNION ALL SELECT 'main', 0
+		UNION ALL SELECT name,0 FROM settings
+		UNION ALL SELECT ?1, 0 UNION ALL SELECT 'main', 0
 	) t LEFT JOIN marks m ON m.thread=t.thread AND m.handoff_rev=0
-	GROUP BY t.thread ORDER BY t.thread <> 'main', t.thread`, selected)
+	LEFT JOIN settings s ON s.name=t.thread
+	GROUP BY t.thread ORDER BY coalesce(s.pinned,0) DESC, t.thread <> 'main', t.thread`, selected, preview)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +225,7 @@ func (tx snapshot) threads(ctx context.Context, selected, marks string) ([]Threa
 	var threads []ThreadSummary
 	for rows.Next() {
 		var t ThreadSummary
-		if err := rows.Scan(&t.Name, &t.Head, &t.Seen); err != nil {
+		if err := rows.Scan(&t.Name, &t.Head, &t.Seen, &t.Description, &t.Pinned, &t.Archived, &t.Version); err != nil {
 			return nil, err
 		}
 		threads = append(threads, t)

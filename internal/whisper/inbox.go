@@ -107,7 +107,7 @@ func (tx snapshot) desktop(ctx context.Context, a *Activity, page DesktopPage, p
 	if exists {
 		marks = `WITH marks AS (SELECT * FROM desktop_marks)`
 	}
-	threads, err := tx.threads(ctx, a.Thread, marks)
+	threads, err := tx.threads(ctx, a.Thread, marks, preview)
 	if err != nil {
 		return err
 	}

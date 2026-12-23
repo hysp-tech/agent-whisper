@@ -32,10 +32,7 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 	if bindingErr != nil {
 		fail("cannot read follow.json; check the binding or rerun 'whisper follow THREAD'")
 	}
-	thread := b.Thread
-	if thread == "" {
-		thread = "main"
-	}
+	thread := b.ViewThread("")
 	// Check both tables before starting a writer, whose normal startup would
 	// otherwise create a missing table and hide the storage problem.
 	s, err := whisper.Open(p.Space, "local", true)
@@ -87,12 +84,17 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 	out.WriteString("\nPrompt hooks (recorded activity only)\n")
 	if bindingErr != nil {
 		out.WriteString("Follow: unknown (invalid binding)\n")
-	} else if b.Thread == "" {
+	} else if len(b.Agents) == 0 {
 		out.WriteString("Follow: off (optional)\n")
 	}
 	for _, c := range targets {
 		if c.hooks == "" || b.ThreadFor(c.name) == "" {
 			continue
+		}
+		thread := b.ThreadFor(c.name)
+		head, err := s.Head(ctx, thread)
+		if err != nil {
+			return out.String(), err
 		}
 		fmt.Fprintf(&out, "%s (%s): ", c.name, c.hooks)
 		if b.Auto(c.name) && (connections[c.name] != Writer || b.AutoRoot != p.Root) {
@@ -105,7 +107,7 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 		}
 		e, err := p.managedHooks(c, b.Auto(c.name))
 		if err != nil || e.after != nil {
-			fail("missing or conflicting hook; review settings before running 'whisper follow %s'", thread)
+			fail("missing or conflicting hook for %s; review settings with 'whisper setup'", thread)
 			continue
 		}
 		o, err := follow.Inspect(p.Space, c.name, thread)
@@ -131,7 +133,12 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 		}
 	}
 	out.WriteString("\nRunning sessions were not inspected. Hook output does not confirm model receipt.\n")
-	out.WriteString("Missing tools? Open this exact folder in a local session, review the server and restart the client.\n")
+	if _, ok := connections["desktop"]; ok {
+		out.WriteString("Claude Desktop Chat: fully quit and reopen Claude, start a new chat and call whisper_resume.\n")
+	}
+	if len(targets) != 1 || targets[0].name != "desktop" {
+		out.WriteString("Missing tools? Open this exact folder in a local session, review the server and restart the client.\n")
+	}
 	if failed {
 		return out.String(), errors.New("one or more project checks failed")
 	}
