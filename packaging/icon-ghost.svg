@@ -1,0 +1,56 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <!--
+    Agent Whisper desktop icon, Ghost theme.
+    Same family as the Ghost app icon: rounded tile, ghost body, spark.
+    Whisper arcs mark the inner-voice / Ghost Whisper lineage.
+    macOS icons carry their own shape; the OS does not apply a mask.
+  -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12343c"/>
+      <stop offset="0.55" stop-color="#07141a"/>
+      <stop offset="1" stop-color="#05070b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.42" r="0.55">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4feff"/>
+      <stop offset="1" stop-color="#c9f4fb"/>
+    </linearGradient>
+    <clipPath id="tile">
+      <rect x="100" y="100" width="824" height="824" rx="185" ry="185"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <g transform="translate(100 100) scale(0.8046875)">
+      <rect width="1024" height="1024" fill="url(#bg)"/>
+      <circle cx="512" cy="470" r="430" fill="url(#glow)"/>
+      <ellipse cx="512" cy="844" rx="236" ry="42" fill="#041016" opacity="0.55"/>
+
+      <path d="M272 500
+               A240 240 0 0 1 752 500
+               L752 760
+               a48 48 0 0 1 -96 0
+               a48 48 0 0 0 -96 0
+               a48 48 0 0 1 -96 0
+               a48 48 0 0 0 -96 0
+               a48 48 0 0 1 -96 0
+               Z"
+            fill="url(#body)"/>
+
+      <rect x="410" y="438" width="52" height="90" rx="26" fill="#0b3a44"/>
+      <rect x="562" y="438" width="52" height="90" rx="26" fill="#0b3a44"/>
+
+      <path d="M792 248 q10 44 54 54 q-44 10 -54 54 q-10 -44 -54 -54 q44 -10 54 -54 Z"
+            fill="#67e8f9" opacity="0.95"/>
+      <path d="M848 372 q6 26 32 32 q-26 6 -32 32 q-6 -26 -32 -32 q26 -6 32 -32 Z"
+            fill="#a5f3fc" opacity="0.7"/>
+
+      <path d="M778 560 q42 28 42 78" fill="none" stroke="#22d3ee" stroke-width="18" stroke-linecap="round" opacity="0.9"/>
+      <path d="M812 536 q62 42 62 112" fill="none" stroke="#67e8f9" stroke-width="16" stroke-linecap="round" opacity="0.55"/>
+    </g>
+  </g>
+</svg>

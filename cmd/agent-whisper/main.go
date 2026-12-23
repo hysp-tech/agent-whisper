@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/hysp-tech/agent-whisper/internal/desktop"
 	"github.com/hysp-tech/agent-whisper/internal/follow"
 	"github.com/hysp-tech/agent-whisper/internal/project"
 	"github.com/hysp-tech/agent-whisper/internal/whisper"
@@ -16,7 +17,7 @@ import (
 )
 
 func main() {
-	args := os.Args[1:]
+	args := desktop.AppArgs(os.Args[1:])
 	hook := len(args) > 0 && args[0] == "hook"
 	if len(args) > 0 && !hook && !strings.HasPrefix(args[0], "-") {
 		if err := runProject(args); err != nil {

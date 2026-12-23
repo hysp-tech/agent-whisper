@@ -87,6 +87,8 @@ whisper desktop           # shared Follow destination, otherwise main
 whisper desktop export    # start on a specific thread
 ```
 
+A Mac disk image also includes **Agent Whisper.app**. Drag it to Applications and open it. If the current folder is not a Whisper project, the app reopens the last project or asks you to choose one.
+
 **Using regular Claude Desktop Chat?** In the sidebar choose **Claude Desktop Chat… → Read & draft replies for review → Preview connection**. Review the global access, type `apply global`, then choose **Connect & verify**. Quit and reopen Claude. All chats with this connection can read every published thread and draft as `claude`, but cannot publish directly. [Chat setup and removal](docs/setup.md#claude-code-or-claude-desktop-chat)
 
 Click **＋** beside **Threads** to start an empty thread without assigning work. Choose **Post context** to draft an update yourself, or **Branch…** on an existing thread to copy selected posts into a new draft. Review before publishing. Use **Thread settings** to describe, pin or archive a thread. **Follow** lets Claude Code and Codex receive different threads on their next prompts. [Managing threads](docs/setup.md#manage-threads)
