@@ -9,13 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hysp-tech/agent-whisper/internal/project"
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/project"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
 func TestChatSetup(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "whisper")
-	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/agent-whisper").CombinedOutput(); err != nil {
+	bin := filepath.Join(t.TempDir(), "ghostplex")
+	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/ghostplex").CombinedOutput(); err != nil {
 		t.Fatalf("%s: %v", out, err)
 	}
 	s, store := fixture(t)
@@ -87,10 +87,10 @@ func TestChatSetup(t *testing.T) {
 	if _, err := s.assign(ctx, assign); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Publish(ctx, whisper.Publish{Thread: "main", Kind: "handoff", To: "claude", Text: "Consider options"}); err != nil {
+	if _, err := store.Publish(ctx, sac.Publish{Thread: "main", Kind: "handoff", To: "claude", Text: "Consider options"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.plan(ctx, request{Thread: "main", Base: 1, DesktopPage: whisper.DesktopPage{HandoffRev: 1}}); err == nil || !strings.Contains(err.Error(), "project connection") {
+	if _, err := s.plan(ctx, request{Thread: "main", Base: 1, DesktopPage: sac.DesktopPage{HandoffRev: 1}}); err == nil || !strings.Contains(err.Error(), "project connection") {
 		t.Fatal("Chat enabled dispatch", err)
 	}
 	if _, err := s.project.Connect("claude", project.Reader, false); err != nil {

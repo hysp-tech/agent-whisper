@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hysp-tech/agent-whisper/internal/project"
+	"github.com/hysp-tech/ghostplex/internal/project"
 )
 
 func TestProjectConnection(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "whisper")
-	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/agent-whisper").CombinedOutput(); err != nil {
+	bin := filepath.Join(t.TempDir(), "ghostplex")
+	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/ghostplex").CombinedOutput(); err != nil {
 		t.Fatalf("%s: %v", out, err)
 	}
 	s, _ := fixture(t)
@@ -78,7 +78,7 @@ func TestProjectConnection(t *testing.T) {
 	if err != nil || v.Agents[0].HookMissing || v.Agents[0].Thread != "work" {
 		t.Fatal(v.Agents, err)
 	}
-	if err := os.WriteFile(filepath.Join(s.project.Root, ".codex", "config.toml"), []byte("[mcp_servers.whisper]\ncommand='other'\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(s.project.Root, ".codex", "config.toml"), []byte("[mcp_servers.ghostplex]\ncommand='other'\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.previewConnection("codex", "review"); err == nil {

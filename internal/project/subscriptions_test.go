@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
 func TestIndependentSubscriptions(t *testing.T) {
@@ -59,7 +59,7 @@ func TestIndependentSubscriptions(t *testing.T) {
 	if b.Thread != "" || b.ViewThread("") != "main" || b.ThreadFor("codex") != "work" || b.ThreadFor("claude") != "design" || b.Auto("claude") || !b.Auto("codex") || !b.PicksUp("claude") || !b.PicksUp("codex") {
 		t.Fatal(b)
 	}
-	v, err := p.DesktopSnapshot(t.Context(), "", whisper.DesktopPage{})
+	v, err := p.DesktopSnapshot(t.Context(), "", sac.DesktopPage{})
 	if err != nil || len(v.Threads) != 3 || len(v.Agents) != 2 || !v.Agents[0].CanFollow || !v.Agents[1].CanFollow {
 		t.Fatal(v, err)
 	}

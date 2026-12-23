@@ -8,7 +8,7 @@ import (
 )
 
 func TestSetupPreflight(t *testing.T) {
-	t.Setenv("AGENT_WHISPER_HOME", filepath.Join(t.TempDir(), "space"))
+	t.Setenv("GHOSTPLEX_HOME", filepath.Join(t.TempDir(), "space"))
 	t.Chdir(t.TempDir())
 	p, err := SetupTarget()
 	if err != nil {

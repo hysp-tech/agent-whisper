@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hysp-tech/agent-whisper/internal/follow"
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/follow"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -30,12 +30,12 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 	}
 	b, bindingErr := ReadBinding(p.Space)
 	if bindingErr != nil {
-		fail("cannot read follow.json; check the binding or rerun 'whisper follow THREAD'")
+		fail("cannot read follow.json; check the binding or rerun 'ghostplex follow THREAD'")
 	}
 	thread := b.ViewThread("")
 	// Check both tables before starting a writer, whose normal startup would
 	// otherwise create a missing table and hide the storage problem.
-	s, err := whisper.Open(p.Space, "local", true)
+	s, err := sac.Open(p.Space, "local", true)
 	if err != nil {
 		return out.String(), fmt.Errorf("cannot read context.sqlite: %w", err)
 	}
@@ -46,7 +46,7 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 	}
 	count, err := s.DraftCount(ctx)
 	if err != nil {
-		return out.String(), fmt.Errorf("cannot read drafts; check the space or run 'whisper init' at the project root to initialize missing tables: %w", err)
+		return out.String(), fmt.Errorf("cannot read drafts; check the space or run 'ghostplex init' at the project root to initialize missing tables: %w", err)
 	}
 	fmt.Fprintf(&out, "Storage: readable | %s at r%d | pending drafts: %d\n\nMCP (fresh stdio servers)\n", thread, head, count)
 	configured := 0
@@ -62,11 +62,11 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 		case err != nil:
 			fail("cannot parse or safely read client settings; check %q", c.mcp)
 		case access == other:
-			fail("configuration differs; check binary, space and permissions. Not started.")
+			fail("configuration differs; check binary, space and permissions. For Agent Whisper, preview with ghostplex migrate %s. Not started.", c.name)
 		case access == absent && b.ThreadFor(c.name) != "":
 			fail("Follow is active but the MCP entry is missing; review settings before reconnecting")
 		case access == absent:
-			fmt.Fprintf(&out, "not configured; optional: whisper connect %s\n", c.name)
+			fmt.Fprintf(&out, "not configured; optional: ghostplex connect %s\n", c.name)
 		default:
 			configured++
 			connections[c.name] = access
@@ -79,7 +79,7 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 		}
 	}
 	if configured == 0 && !failed {
-		fail("no project servers configured; choose a client with 'whisper connect CLIENT'")
+		fail("no project servers configured; choose a client with 'ghostplex connect CLIENT'")
 	}
 	out.WriteString("\nPrompt hooks (recorded activity only)\n")
 	if bindingErr != nil {
@@ -98,7 +98,7 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 		}
 		fmt.Fprintf(&out, "%s (%s): ", c.name, c.hooks)
 		if b.Auto(c.name) && (connections[c.name] != Writer || b.AutoRoot != p.Root) {
-			fail("automatic checkpoints require matching writer settings; run 'whisper setup' and select receive or off")
+			fail("automatic checkpoints require matching writer settings; run 'ghostplex setup' and select receive or off")
 			continue
 		}
 		if b.PicksUp(c.name) && (b.PickupRoot != p.Root || connections[c.name] == "") {
@@ -107,7 +107,7 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 		}
 		e, err := p.managedHooks(c, b.Auto(c.name))
 		if err != nil || e.after != nil {
-			fail("missing or conflicting hook for %s; review settings with 'whisper setup'", thread)
+			fail("missing or conflicting hook for %s; review settings with 'ghostplex setup'", thread)
 			continue
 		}
 		o, err := follow.Inspect(p.Space, c.name, thread)
@@ -127,17 +127,17 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 		if o.Probe == "pending" {
 			fmt.Fprintf(&out, "  Ask %s for the probe code without tools before it expires.\n", c.name)
 		} else if o.Checked == "" {
-			fmt.Fprintf(&out, "  Check hook approval, then test with 'whisper probe %s'.\n", c.name)
+			fmt.Fprintf(&out, "  Check hook approval, then test with 'ghostplex probe %s'.\n", c.name)
 		} else if o.Probe == "expired" || o.Probe == "output unconfirmed" {
-			fmt.Fprintf(&out, "  To verify model receipt, repeat 'whisper probe %s'.\n", c.name)
+			fmt.Fprintf(&out, "  To verify model receipt, repeat 'ghostplex probe %s'.\n", c.name)
 		}
 	}
 	out.WriteString("\nRunning sessions were not inspected. Hook output does not confirm model receipt.\n")
 	if _, ok := connections["desktop"]; ok {
-		out.WriteString("Claude Desktop Chat: fully quit and reopen Claude, start a new chat and call whisper_resume.\n")
+		out.WriteString("Claude Desktop Chat: fully quit and reopen Claude, start a new chat and call ghostplex_resume.\n")
 	}
 	if _, ok := connections["muse"]; ok {
-		out.WriteString("Muse Code: start a new session and check /mcp for whisper. This does not configure the Muse app.\n")
+		out.WriteString("Muse Code: start a new session and check /mcp for ghostplex. This does not configure the Muse app.\n")
 	}
 	if slices.ContainsFunc(targets, func(c client) bool { return !isGlobal(c.name) }) {
 		out.WriteString("Missing tools? Open this exact folder in a local session, review the server and restart the client.\n")
@@ -153,7 +153,7 @@ func (p Project) checkTools(ctx context.Context, c client, access Access) ([]str
 	defer cancel()
 	cmd := exec.CommandContext(ctx, p.Binary, p.serverArgs(c, access)...)
 	cmd.Dir = p.Root
-	client := mcp.NewClient(&mcp.Implementation{Name: "whisper-doctor", Version: "1"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "ghostplex-doctor", Version: "1"}, nil)
 	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("stdio initialization failed; check executable and space permissions: %w", err)
@@ -167,12 +167,12 @@ func (p Project) checkTools(ctx context.Context, c client, access Access) ([]str
 		actual = append(actual, tool.Name)
 	}
 	slices.Sort(actual)
-	expected := []string{"whisper_find", "whisper_handoffs", "whisper_queue", "whisper_resume"}
+	expected := []string{"ghostplex_find", "ghostplex_handoffs", "ghostplex_queue", "ghostplex_resume"}
 	if access != Reader {
-		expected = append(expected, "whisper_delegate", "whisper_propose")
+		expected = append(expected, "ghostplex_delegate", "ghostplex_propose")
 	}
 	if access == Writer {
-		expected = append(expected, "whisper_publish")
+		expected = append(expected, "ghostplex_publish")
 	}
 	slices.Sort(expected)
 	if !slices.Equal(actual, expected) {

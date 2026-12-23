@@ -14,7 +14,7 @@ char *chooseProjectFolder(void) {
         panel.canChooseDirectories = YES;
         panel.allowsMultipleSelection = NO;
         panel.canCreateDirectories = NO;
-        panel.message = @"Choose a Whisper project folder";
+        panel.message = @"Choose a GhostPlex project folder";
         panel.prompt = @"Open";
         if ([panel runModal] != NSModalResponseOK || panel.URL.path.length == 0) {
             return NULL;
@@ -43,7 +43,7 @@ void showAppAlert(const char *message) {
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         [NSApp activateIgnoringOtherApps:YES];
         NSAlert *alert = [[NSAlert alloc] init];
-        alert.messageText = @"Agent Whisper";
+        alert.messageText = @"GhostPlex";
         alert.informativeText = [NSString stringWithUTF8String:message ? message : ""];
         [alert addButtonWithTitle:@"OK"];
         [alert runModal];

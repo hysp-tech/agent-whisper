@@ -9,7 +9,7 @@ import (
 
 func newProject(t *testing.T) Project {
 	t.Helper()
-	t.Setenv("AGENT_WHISPER_HOME", filepath.Join(t.TempDir(), "state"))
+	t.Setenv("GHOSTPLEX_HOME", filepath.Join(t.TempDir(), "state"))
 	t.Chdir(t.TempDir())
 	if _, err := Locate(false); err == nil {
 		t.Fatal("found uninitialized project")
@@ -61,7 +61,7 @@ func TestLocate(t *testing.T) {
 	if err := os.Symlink(sub, alias); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AGENT_WHISPER_HOME", filepath.Join(alias, "local"))
+	t.Setenv("GHOSTPLEX_HOME", filepath.Join(alias, "local"))
 	if _, err := Locate(true); err == nil {
 		t.Fatal("initialized inside checkout")
 	}
@@ -112,10 +112,10 @@ func TestMergeAndRepeat(t *testing.T) {
 func TestRefuseConflicts(t *testing.T) {
 	p := newProject(t)
 	for _, tt := range []struct{ name, path, data string }{
-		{"codex", ".codex/config.toml", `[mcp_servers."whisper"]`},
+		{"codex", ".codex/config.toml", `[mcp_servers."ghostplex"]`},
 		{"codex", ".codex/config.toml", `broken = `},
-		{"claude", ".mcp.json", `{"mcpServers":{"whisper":{"command":"other"}}}`},
-		{"claude", ".mcp.json", `{"mcpServers":{"whisper":{}},"mcpServers":{}}`},
+		{"claude", ".mcp.json", `{"mcpServers":{"ghostplex":{"command":"other"}}}`},
+		{"claude", ".mcp.json", `{"mcpServers":{"ghostplex":{}},"mcpServers":{}}`},
 		{"claude", ".mcp.json", `null`},
 		{"cursor", ".cursor/mcp.json", `{"mcpServers":[]}`},
 		{"cursor", ".cursor/mcp.json", `{} {}`},
@@ -164,7 +164,7 @@ func TestFollowPreflight(t *testing.T) {
 	if _, err := p.Follow("invalid thread", false); err == nil {
 		t.Fatal("invalid label")
 	}
-	put(t, ".codex/hooks.json", `{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"whisper hook -space /other -agent codex -thread old"}]}]}}`)
+	put(t, ".codex/hooks.json", `{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"ghostplex hook -space /other -agent codex -thread old"}]}]}}`)
 	if _, err := p.Follow("export", false); err == nil {
 		t.Fatal("duplicated manual hook")
 	}

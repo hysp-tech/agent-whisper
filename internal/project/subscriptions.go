@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
 // Only changes explicitly requested in the thread editor are applied. Check
@@ -43,7 +43,7 @@ func (p Project) canReceive(c client) bool {
 // SetSubscriptions never installs commands, enables automatic publishing or
 // moves a second agent implicitly. Pausing leaves installed hooks inert.
 func (p Project) SetSubscriptions(thread string, changes []SubscriptionChange) error {
-	if !whisper.ValidLabel(thread) || len(changes) == 0 {
+	if !sac.ValidLabel(thread) || len(changes) == 0 {
 		return errors.New("choose a thread and an agent")
 	}
 	e, err := read(filepath.Join(p.Space, bindingFile))
@@ -75,7 +75,7 @@ func (p Project) SetSubscriptions(thread string, changes []SubscriptionChange) e
 			}
 			_, access, err := p.server(c)
 			if err != nil || access == other || access == absent || !p.canReceive(c) {
-				return fmt.Errorf("%s needs a matching project connection and managed prompt hook; run whisper setup", name)
+				return fmt.Errorf("%s needs a matching project connection and managed prompt hook; run ghostplex setup", name)
 			}
 			destinations[name] = thread
 		} else {

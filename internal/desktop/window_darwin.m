@@ -4,12 +4,12 @@
 #import <WebKit/WebKit.h>
 #import "_cgo_export.h"
 
-@interface WhisperWindow : NSObject <WKScriptMessageHandlerWithReply, WKNavigationDelegate, NSWindowDelegate, NSApplicationDelegate>
+@interface GhostPlexWindow : NSObject <WKScriptMessageHandlerWithReply, WKNavigationDelegate, NSWindowDelegate, NSApplicationDelegate>
 @property uintptr_t session;
 @property(retain) dispatch_queue_t requests;
 @end
 
-@implementation WhisperWindow
+@implementation GhostPlexWindow
 - (void)webView:(WKWebView *)view decidePolicyForNavigationAction:(WKNavigationAction *)action
  decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
     // Only the initial in-memory document, never links, drops or subframes.
@@ -64,9 +64,9 @@ void showDashboard(uintptr_t session, const char *html) {
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         NSImage *icon = NSApp.applicationIconImage;
         NSMenu *bar = [[NSMenu alloc] init];
-        NSMenu *app = submenu(bar, @"Agent Whisper");
+        NSMenu *app = submenu(bar, @"GhostPlex");
         [app addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
-        [app addItemWithTitle:@"Quit Agent Whisper" action:@selector(terminate:) keyEquivalent:@"q"];
+        [app addItemWithTitle:@"Quit GhostPlex" action:@selector(terminate:) keyEquivalent:@"q"];
         NSMenu *edit = submenu(bar, @"Edit");
         [edit addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
         [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
@@ -75,19 +75,19 @@ void showDashboard(uintptr_t session, const char *html) {
         [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
         NSApp.mainMenu = bar;
 
-        WhisperWindow *bridge = [[WhisperWindow alloc] init];
+        GhostPlexWindow *bridge = [[GhostPlexWindow alloc] init];
         NSApp.delegate = bridge;
         bridge.session = session;
-        bridge.requests = dispatch_queue_create("whisper.dashboard", DISPATCH_QUEUE_SERIAL);
+        bridge.requests = dispatch_queue_create("ghostplex.dashboard", DISPATCH_QUEUE_SERIAL);
         WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
         config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
-        [config.userContentController addScriptMessageHandlerWithReply:bridge contentWorld:WKContentWorld.pageWorld name:@"whisper"];
+        [config.userContentController addScriptMessageHandlerWithReply:bridge contentWorld:WKContentWorld.pageWorld name:@"ghostplex"];
         NSRect screen = NSScreen.mainScreen.visibleFrame;
         NSRect frame = NSMakeRect(0, 0, MIN(1240, screen.size.width - 44), MIN(810, screen.size.height - 72));
         NSWindow *window = [[NSWindow alloc] initWithContentRect:frame
             styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
             backing:NSBackingStoreBuffered defer:NO];
-        window.title = @"Agent Whisper";
+        window.title = @"GhostPlex";
         window.delegate = bridge;
         window.contentMinSize = NSMakeSize(780, 520);
         window.releasedWhenClosed = NO;

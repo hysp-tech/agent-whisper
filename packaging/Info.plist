@@ -5,17 +5,17 @@
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
-  <string>Agent Whisper</string>
+  <string>GhostPlex</string>
   <key>CFBundleExecutable</key>
-  <string>whisper</string>
+  <string>ghostplex</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
-  <string>org.hysp.whisper</string>
+  <string>org.hysp.ghostplex</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Agent Whisper</string>
+  <string>GhostPlex</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -27,6 +27,6 @@
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSHumanReadableCopyright</key>
-  <string>Hyperspace</string>
+  <string>The Hybrid Society Project (HYSP)</string>
 </dict>
 </plist>

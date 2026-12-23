@@ -5,22 +5,22 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
 func TestPickupNotices(t *testing.T) {
 	cfg, sender := project(t)
 	cfg.Managed = true
 	ctx := t.Context()
-	post := func(s *whisper.Store, p whisper.Publish) {
+	post := func(s *sac.Store, p sac.Publish) {
 		t.Helper()
 		p.Text = "PRIVATE CROSS-THREAD BODY"
 		if _, err := s.Publish(ctx, p); err != nil {
 			t.Fatal(err)
 		}
 	}
-	post(sender, whisper.Publish{Thread: "audit", Kind: "handoff", To: cfg.Agent})
-	post(sender, whisper.Publish{Thread: "unrelated", Kind: "handoff", To: "gemini"})
+	post(sender, sac.Publish{Thread: "audit", Kind: "handoff", To: cfg.Agent})
+	post(sender, sac.Publish{Thread: "unrelated", Kind: "handoff", To: "gemini"})
 	if got := fire(t, cfg, "one", ""); got != "" {
 		t.Fatal(got)
 	}
@@ -30,7 +30,7 @@ func TestPickupNotices(t *testing.T) {
 		t.Fatal("expected failed write")
 	}
 	got := fire(t, cfg, "one", "")
-	if !strings.Contains(got, "incoming from codex: audit handoff r1, pending at r1") || !strings.Contains(got, "Ask the user") || !strings.Contains(got, "followed entry") || strings.Contains(got, "PRIVATE") || strings.Contains(got, "unrelated") || strings.Contains(got, "Whisper[") {
+	if !strings.Contains(got, "incoming from codex: audit handoff r1, pending at r1") || !strings.Contains(got, "Ask the user") || !strings.Contains(got, "followed entry") || strings.Contains(got, "PRIVATE") || strings.Contains(got, "unrelated") || strings.Contains(got, "GhostPlex[") {
 		t.Fatal(got)
 	}
 	if again := fire(t, cfg, "one", ""); again != "" {
@@ -44,12 +44,12 @@ func TestPickupNotices(t *testing.T) {
 	if first := fire(t, other, "one", ""); strings.Contains(first, "queue") {
 		t.Fatal(first)
 	}
-	recipient, err := whisper.Open(cfg.Space, cfg.Agent, false)
+	recipient, err := sac.Open(cfg.Space, cfg.Agent, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer recipient.Close()
-	ack := whisper.Publish{Thread: "audit", Kind: "ack", Base: 1, HandoffRev: 1, Status: "accepted"}
+	ack := sac.Publish{Thread: "audit", Kind: "ack", Base: 1, HandoffRev: 1, Status: "accepted"}
 	post(recipient, ack)
 	if notice := fire(t, cfg, "one", ""); !strings.Contains(notice, "accepted at r2") || strings.Contains(notice, "PRIVATE") {
 		t.Fatal(notice)
@@ -78,7 +78,7 @@ func TestPickupPagesAndBudget(t *testing.T) {
 	}
 	for i := range 7 {
 		thread := fmt.Sprintf("job%d%s", i, strings.Repeat("x", 60))
-		if _, err := sender.Publish(t.Context(), whisper.Publish{Thread: thread, Kind: "handoff", To: cfg.Agent, Text: strings.Repeat("z", 4096)}); err != nil {
+		if _, err := sender.Publish(t.Context(), sac.Publish{Thread: thread, Kind: "handoff", To: cfg.Agent, Text: strings.Repeat("z", 4096)}); err != nil {
 			t.Fatal(err)
 		}
 	}

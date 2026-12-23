@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
 // Reserve room for the binding, history warnings and checkpoint instructions.
@@ -13,7 +13,7 @@ import (
 // returning one. Each 4096-byte entry fits even with the longest labels.
 const entryBudget = 7000
 
-func window(entries []whisper.Entry, fresh bool, remaining int) []whisper.Entry {
+func window(entries []sac.Entry, fresh bool, remaining int) []sac.Entry {
 	for i := range entries {
 		j := i
 		if fresh {
@@ -30,7 +30,7 @@ func window(entries []whisper.Entry, fresh bool, remaining int) []whisper.Entry 
 	return entries
 }
 
-func formatEntry(e whisper.Entry) string {
+func formatEntry(e sac.Entry) string {
 	to := ""
 	if e.Kind == "ack" {
 		to = fmt.Sprintf(" for handoff r%d: %s", e.HandoffRev, e.Status)

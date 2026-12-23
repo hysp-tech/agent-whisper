@@ -5,8 +5,8 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/hysp-tech/agent-whisper/internal/follow"
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/follow"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
 // AgentStatus describes project settings and recorded hook output, never
@@ -42,7 +42,7 @@ func (p Project) agentStatus(c client, b Binding) (AgentStatus, error) {
 }
 
 type Snapshot struct {
-	whisper.Activity
+	sac.Activity
 	Agents []AgentStatus
 }
 
@@ -52,17 +52,17 @@ func (p Project) Snapshot(ctx context.Context, thread string, preview bool) (Sna
 	return p.snapshot(ctx, thread, preview, nil)
 }
 
-func (p Project) DesktopSnapshot(ctx context.Context, thread string, page whisper.DesktopPage) (Snapshot, error) {
+func (p Project) DesktopSnapshot(ctx context.Context, thread string, page sac.DesktopPage) (Snapshot, error) {
 	return p.snapshot(ctx, thread, true, &page)
 }
 
-func (p Project) snapshot(ctx context.Context, thread string, preview bool, page *whisper.DesktopPage) (Snapshot, error) {
+func (p Project) snapshot(ctx context.Context, thread string, preview bool, page *sac.DesktopPage) (Snapshot, error) {
 	b, err := ReadBinding(p.Space)
 	if err != nil {
-		return Snapshot{}, errors.New("cannot read follow.json; run 'whisper doctor'")
+		return Snapshot{}, errors.New("cannot read follow.json; run 'ghostplex doctor'")
 	}
 	thread = b.ViewThread(thread)
-	s, err := whisper.Open(p.Space, "local", true)
+	s, err := sac.Open(p.Space, "local", true)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -90,8 +90,8 @@ func (p Project) snapshot(ctx context.Context, thread string, preview bool, page
 		}
 		// CLI Follow can name an empty thread with no database row. Keep it
 		// reachable in the sidebar when another thread is selected.
-		if page != nil && a.Thread != "" && !slices.ContainsFunc(snap.Threads, func(t whisper.ThreadSummary) bool { return t.Name == a.Thread }) {
-			snap.Threads = append(snap.Threads, whisper.ThreadSummary{Name: a.Thread})
+		if page != nil && a.Thread != "" && !slices.ContainsFunc(snap.Threads, func(t sac.ThreadSummary) bool { return t.Name == a.Thread }) {
+			snap.Threads = append(snap.Threads, sac.ThreadSummary{Name: a.Thread})
 		}
 		snap.Agents = append(snap.Agents, a)
 	}

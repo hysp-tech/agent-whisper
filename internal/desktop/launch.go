@@ -30,7 +30,7 @@ func stripLaunchServices(args []string) []string {
 	return out
 }
 
-// AppArgs turns a bare Agent Whisper.app launch into `whisper desktop`.
+// AppArgs turns a bare GhostPlex.app launch into `ghostplex desktop`.
 func AppArgs(args []string) []string {
 	args = stripLaunchServices(append([]string{}, args...))
 	if LaunchedAsApp() && len(args) == 0 {

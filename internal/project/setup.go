@@ -246,7 +246,7 @@ func (s *Setup) Plan() (*SetupPlan, error) {
 		}
 	}
 	if len(plan.targets) == 0 {
-		return nil, errors.New("no clients selected; run whisper setup and choose a client")
+		return nil, errors.New("no clients selected; run ghostplex setup and choose a client")
 	}
 	if auto {
 		plan.Confirmation += " auto"

@@ -20,8 +20,8 @@ import (
 	"strings"
 	"unsafe"
 
-	"github.com/hysp-tech/agent-whisper/internal/project"
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/project"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
 // AppKit must run on the startup thread. Leave MCP, hooks and the CLI alone.
@@ -41,7 +41,7 @@ var css string
 var js string
 
 func Run(p project.Project, thread string) error {
-	if thread != "" && thread != "." && !whisper.ValidLabel(thread) {
+	if thread != "" && thread != "." && !sac.ValidLabel(thread) {
 		return errors.New("invalid thread")
 	}
 	s := &session{project: p, initial: thread}

@@ -97,7 +97,7 @@ func (b *capture) Write(p []byte) (int, error) {
 
 func (a adapter) run(ctx context.Context, path, dir, prompt string) (string, error) {
 	if dir == "" {
-		temp, err := os.MkdirTemp("", "whisper-run-*")
+		temp, err := os.MkdirTemp("", "ghostplex-run-*")
 		if err != nil {
 			return "", errors.New("Cannot create a private working directory.")
 		}

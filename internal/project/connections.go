@@ -27,10 +27,10 @@ func (p Project) ConnectionPlan(name string, access Access) (*SetupPlan, error) 
 			continue
 		}
 		if c.Conflict() {
-			return nil, errors.New("existing settings differ; check the Whisper entry manually")
+			return nil, errors.New("existing settings differ; check the GhostPlex entry manually")
 		}
 		if s.current.Auto(name) || s.current.PicksUp(name) {
-			return nil, errors.New("review automatic publishing or queue pickup in whisper setup first")
+			return nil, errors.New("review automatic publishing or queue pickup in ghostplex setup first")
 		}
 		c.Receive = s.current.ThreadFor(name) != ""
 		c.Access = access

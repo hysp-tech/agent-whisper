@@ -47,7 +47,7 @@ func TestMuseGlobalProfile(t *testing.T) {
 	if err != nil || !plan.ExpandsGlobal || !strings.Contains(plan.Preview, path) || strings.Contains(plan.Preview, "private-setting") {
 		t.Fatal(plan, err)
 	}
-	if strings.Contains(contents(t, path), "whisper") {
+	if strings.Contains(contents(t, path), "ghostplex") {
 		t.Fatal("preview wrote settings")
 	}
 	for _, e := range plan.edits {
@@ -59,7 +59,7 @@ func TestMuseGlobalProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := cfg.section["whisper"].(object)
+	spec := cfg.section["ghostplex"].(object)
 	if spec["transport"] != "stdio" || spec["enabled"] != true || spec["mode"] != "optional" || cfg.root["theme"] != "private-setting" || cfg.section["other"].(object)["command"] != "keep" || cfg.root["mcpServers"] != nil {
 		t.Fatal(cfg.root)
 	}
@@ -77,7 +77,7 @@ func TestMuseGlobalProfile(t *testing.T) {
 			}
 		}
 	}
-	for _, invalid := range []string{`{}`, `{"schema_version":2}`, `{"schema_version":1,"schema_version":1}`, `{"schema_version":1,"mcp_servers":{"whisper":{"command":"other"}}}`} {
+	for _, invalid := range []string{`{}`, `{"schema_version":2}`, `{"schema_version":1,"schema_version":1}`, `{"schema_version":1,"mcp_servers":{"ghostplex":{"command":"other"}}}`} {
 		put(t, path, invalid)
 		if _, err := p.ConnectionPlan("muse", Reader); err == nil || contents(t, path) != invalid || p.DashboardGlobal("muse") != other {
 			t.Fatal(invalid, err)

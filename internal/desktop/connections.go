@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/hysp-tech/agent-whisper/internal/project"
+	"github.com/hysp-tech/ghostplex/internal/project"
 )
 
 // Only the preview crosses the bridge, never other profile contents. The

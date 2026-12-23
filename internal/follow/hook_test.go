@@ -11,14 +11,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hysp-tech/agent-whisper/internal/localdb"
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/localdb"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
-func project(t *testing.T) (Config, *whisper.Store) {
+func project(t *testing.T) (Config, *sac.Store) {
 	t.Helper()
 	cfg := Config{Space: t.TempDir(), Agent: "claude", Thread: "export"}
-	s, err := whisper.Open(cfg.Space, "codex", false)
+	s, err := sac.Open(cfg.Space, "codex", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,9 +26,9 @@ func project(t *testing.T) (Config, *whisper.Store) {
 	return cfg, s
 }
 
-func appendTo(t *testing.T, s *whisper.Store, thread string, base int64, text string) {
+func appendTo(t *testing.T, s *sac.Store, thread string, base int64, text string) {
 	t.Helper()
-	_, err := s.Publish(t.Context(), whisper.Publish{Thread: thread, Base: base, Kind: "message", Text: text})
+	_, err := s.Publish(t.Context(), sac.Publish{Thread: thread, Base: base, Kind: "message", Text: text})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func fire(t *testing.T, cfg Config, session, reply string) string {
 
 func marker(t *testing.T, text string) string {
 	t.Helper()
-	m := regexp.MustCompile(`Whisper\[[A-Z2-7]+\]: `).FindString(text)
+	m := regexp.MustCompile(`GhostPlex\[[A-Z2-7]+\]: `).FindString(text)
 	if m == "" {
 		t.Fatalf("no marker: %s", text)
 	}
@@ -73,7 +73,7 @@ func TestFollowReadOnly(t *testing.T) {
 		appendTo(t, s, cfg.Thread, int64(i), fmt.Sprintf("update %d", i+1))
 	}
 	body := fire(t, cfg, "one", "")
-	if !strings.Contains(body, "Earlier revisions omitted") || !strings.Contains(body, "update 4") || strings.Contains(body, "update 3") || strings.Contains(body, "Whisper[") {
+	if !strings.Contains(body, "Earlier revisions omitted") || !strings.Contains(body, "update 4") || strings.Contains(body, "update 3") || strings.Contains(body, "GhostPlex[") {
 		t.Fatal(body)
 	}
 	if got := fire(t, cfg, "one", ""); got != "" {
@@ -101,8 +101,8 @@ func TestFollowReadOnly(t *testing.T) {
 	if got := fire(t, cfg, "one", ""); !strings.Contains(got, "update 14") || !strings.Contains(got, "update 15") || strings.Contains(got, "update 13") {
 		t.Fatal(got)
 	}
-	fire(t, cfg, "one", "Whisper[FAKE]: unwanted")
-	if hits, err := s.Find(t.Context(), whisper.Find{Agent: cfg.Agent}); err != nil || len(hits.Entries) != 0 {
+	fire(t, cfg, "one", "GhostPlex[FAKE]: unwanted")
+	if hits, err := s.Find(t.Context(), sac.Find{Agent: cfg.Agent}); err != nil || len(hits.Entries) != 0 {
 		t.Fatal(hits, err)
 	}
 }
@@ -148,7 +148,7 @@ func TestCheckpointGuards(t *testing.T) {
 	if got := fire(t, cfg, "private-session", ""); strings.Contains(got, "Finished locally") {
 		t.Fatal(got)
 	}
-	page, err := s.Resume(t.Context(), whisper.Resume{Thread: cfg.Thread})
+	page, err := s.Resume(t.Context(), sac.Resume{Thread: cfg.Thread})
 	if err != nil || page.Head != 2 || page.Entries[1].Text != "Finished locally." || page.Entries[1].Agent != cfg.Agent {
 		t.Fatal(page, err)
 	}
@@ -172,7 +172,7 @@ func TestLargeEntries(t *testing.T) {
 	}
 	for i := range 3 {
 		got := fire(t, cfg, "one", "")
-		if !strings.Contains(got, strings.Repeat(fmt.Sprint(i), 4096)) || strings.Contains(got, "Whisper[") != (i == 2) {
+		if !strings.Contains(got, strings.Repeat(fmt.Sprint(i), 4096)) || strings.Contains(got, "GhostPlex[") != (i == 2) {
 			t.Fatalf("bad page %d: %.100s", i, got)
 		}
 	}
@@ -222,11 +222,11 @@ func TestConcurrentStop(t *testing.T) {
 		if r.err != nil {
 			t.Error(r.err)
 		}
-		if strings.Contains(r.out, "Whisper shared") {
+		if strings.Contains(r.out, "GhostPlex shared") {
 			shared++
 		}
 	}
-	page, err := s.Resume(ctx, whisper.Resume{Thread: cfg.Thread})
+	page, err := s.Resume(ctx, sac.Resume{Thread: cfg.Thread})
 	if err != nil || page.Head != 1 || shared != 1 {
 		t.Fatal(page, err, shared)
 	}
@@ -286,7 +286,7 @@ func TestManagedDiagnostics(t *testing.T) {
 	if o := inspect(); o.Emitted == "" || o.First != 2 || o.Last != 2 || o.Seen != 2 {
 		t.Fatal(o)
 	}
-	if page, err := s.Resume(t.Context(), whisper.Resume{Thread: cfg.Thread}); err != nil || page.Head != 2 {
+	if page, err := s.Resume(t.Context(), sac.Resume{Thread: cfg.Thread}); err != nil || page.Head != 2 {
 		t.Fatal(page, err)
 	}
 }
@@ -332,7 +332,7 @@ func TestProbeExpiryAndBrokenOutput(t *testing.T) {
 func TestFollowNeverAcknowledges(t *testing.T) {
 	cfg, s := project(t)
 	ctx := t.Context()
-	if _, err := s.Publish(ctx, whisper.Publish{Thread: cfg.Thread, Kind: "handoff", To: cfg.Agent, Text: "Check the export"}); err != nil {
+	if _, err := s.Publish(ctx, sac.Publish{Thread: cfg.Thread, Kind: "handoff", To: cfg.Agent, Text: "Check the export"}); err != nil {
 		t.Fatal(err)
 	}
 	cfg.Checkpoints = true
@@ -341,16 +341,16 @@ func TestFollowNeverAcknowledges(t *testing.T) {
 		t.Fatal(prompt)
 	}
 	fire(t, cfg, "session", marker(t, prompt)+"accepted")
-	page, err := s.Handoffs(ctx, whisper.HandoffQuery{Thread: cfg.Thread})
+	page, err := s.Handoffs(ctx, sac.HandoffQuery{Thread: cfg.Thread})
 	if err != nil || len(page.Handoffs) != 1 || page.Handoffs[0].Status != "pending" {
 		t.Fatal(page, err)
 	}
-	writer, err := whisper.Open(cfg.Space, cfg.Agent, false)
+	writer, err := sac.Open(cfg.Space, cfg.Agent, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer writer.Close()
-	if _, err := writer.Publish(ctx, whisper.Publish{Thread: cfg.Thread, Base: 2, Kind: "ack", HandoffRev: 1, Status: "accepted", Text: "Checking"}); err != nil {
+	if _, err := writer.Publish(ctx, sac.Publish{Thread: cfg.Thread, Base: 2, Kind: "ack", HandoffRev: 1, Status: "accepted", Text: "Checking"}); err != nil {
 		t.Fatal(err)
 	}
 	cfg.Agent = "codex"

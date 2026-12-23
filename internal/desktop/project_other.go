@@ -2,7 +2,7 @@
 
 package desktop
 
-import "github.com/hysp-tech/agent-whisper/internal/project"
+import "github.com/hysp-tech/ghostplex/internal/project"
 
 func OpenProject() (project.Project, error) {
 	return project.Locate(false)

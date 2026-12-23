@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hysp-tech/agent-whisper/internal/project"
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/project"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
 func TestMuseAppHandoff(t *testing.T) {
@@ -62,7 +62,7 @@ func TestMuseAppHandoff(t *testing.T) {
 	}
 	approve(draft.ID, "user")
 	reason := "I can compare these options."
-	reply := request{Action: "museReply", Thread: "main", Base: 1, Status: "accepted", Text: &reason, DesktopPage: whisper.DesktopPage{HandoffRev: 1}}
+	reply := request{Action: "museReply", Thread: "main", Base: 1, Status: "accepted", Text: &reason, DesktopPage: sac.DesktopPage{HandoffRev: 1}}
 	reject := func(r request) {
 		t.Helper()
 		if _, err := s.handle(ctx, r); err == nil {
@@ -72,7 +72,7 @@ func TestMuseAppHandoff(t *testing.T) {
 	toggle(false)
 	reject(reply)
 	toggle(true)
-	if _, err := store.Publish(ctx, whisper.Publish{Thread: "other", Kind: "handoff", To: "codex", Text: "Not for Muse"}); err != nil {
+	if _, err := store.Publish(ctx, sac.Publish{Thread: "other", Kind: "handoff", To: "codex", Text: "Not for Muse"}); err != nil {
 		t.Fatal(err)
 	}
 	wrong := reply
@@ -97,7 +97,7 @@ func TestMuseAppHandoff(t *testing.T) {
 		if head, err := store.Head(ctx, "main"); err != nil || head != reply.Base {
 			t.Fatal("unreviewed post", head, err)
 		}
-		approve(result.(whisper.Proposal).ID, "muse")
+		approve(result.(sac.Proposal).ID, "muse")
 		reject(reply)
 		reply.Base++
 	}

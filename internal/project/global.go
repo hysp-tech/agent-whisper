@@ -18,7 +18,7 @@ func (p Project) globalServer(c client) (config, Access, error) {
 		return config{}, "", errors.New("cannot safely read Claude Desktop settings; check claude_desktop_config.json")
 	}
 	if access != absent && access != Reader && access != ReviewOnly {
-		return config{}, "", fmt.Errorf("%s: existing whisper server differs; check its project, executable and permissions before reconnecting", c.mcp)
+		return config{}, "", fmt.Errorf("%s: existing ghostplex server differs; check its project, executable and permissions before reconnecting", c.mcp)
 	}
 	return cfg, access, nil
 }
@@ -76,7 +76,7 @@ func (p Project) planGlobal(c client, access Access) ([]edit, Access, error) {
 	}
 	if previous != access {
 		// Only an exact managed entry for this binary and space may change mode.
-		cfg.section["whisper"] = p.spec(c, access)
+		cfg.section["ghostplex"] = p.spec(c, access)
 		if err := cfg.encodeJSON(); err != nil {
 			return nil, "", err
 		}

@@ -1,4 +1,4 @@
-module github.com/hysp-tech/agent-whisper
+module github.com/hysp-tech/ghostplex
 
 go 1.25.0
 

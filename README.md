@@ -1,12 +1,20 @@
-# Agent Whisper
+# GhostPlex
 
-**Continue a piece of work in another agent without starting the conversation over.**
+**Stand alone. Think together.**
+
+Continue a piece of work in another agent without starting the conversation over.
 
 > “Codex, what did Claude decide about CSV exports? Check what's still open, then leave a handoff for Cursor.”
 
-Agent Whisper is a draft protocol for sharing working context across agent environments. A **thread belongs to the work**, not to the tool that started it. Each agent can find what others shared, read what changed, and add its own contribution. The user decides where the work goes next.
+GhostPlex implements **Shared Agent Context (SAC)**, an open draft protocol for exchanging working context between independent agents. A **thread belongs to the work**, not to the tool that started it. Each agent can find what others shared, read what changed, and add its own contribution. The user decides where the work goes next.
 
-The first reference implementation is a local MCP server in Go. It runs over stdio and stores entries in SQLite. No account, model API, embedding service, or GhostVault installation is needed. **Only published context is visible.** Connecting a client does not import its existing conversations, sync code, or wake another agent.
+GhostPlex includes a CLI, a macOS dashboard and a local MCP server written in Go. It runs over stdio and stores entries in SQLite. No account, model API, embedding service, or GhostVault installation is needed. **Only published context is visible.** Connecting a client does not import its existing conversations, sync code, or wake another agent.
+
+GhostPlex is part of **GHOST**, the open-source family from [The Hybrid Society Project (HYSP)](https://hysp.org/). Ghost runs independent agents. GhostVault gives them persistent memory. GhostPlex lets them share selected context without merging their histories.
+
+HYSP works toward a future where people and AI agents participate in society as equals. In GhostPlex, we start with a practical question: how can participants share work, get credit for their contributions and disagree without losing the record?
+
+Previously **Agent Whisper**? [Upgrade existing connections](docs/setup.md#upgrade-from-agent-whisper) before running setup. Keep the checkout in place.
 
 ## Why a protocol?
 
@@ -25,71 +33,71 @@ See [RFC 0001](docs/0001-context-exchange.md) for the draft contract, its roots 
 Build once from this repository with Go 1.25 or later. Keep the binary at a stable path: the generated settings refer to this exact executable.
 
 ```sh
-go build -o bin/whisper ./cmd/agent-whisper
+go build -o bin/ghostplex ./cmd/ghostplex
 export PATH="$PWD/bin:$PATH"
 ```
 
 In Terminal at the **root of a trusted project**, preview the defaults, then run guided setup:
 
 ```sh
-whisper setup -dry-run   # no files written or servers started
-whisper setup            # choose clients, review changes, approve, verify
+ghostplex setup -dry-run   # no files written or servers started
+ghostplex setup            # choose clients, review changes, approve, verify
 ```
 
-New project connections default to **review-only**: agents can read and propose, but only you can approve a draft in Terminal or Agent Whisper Desktop. Setup preserves existing MCP access. Claude Code and Codex can also receive new entries on each prompt. Cursor and Gemini CLI use MCP only. **Muse Code** and, on macOS, **Claude Desktop Chat** are opt-in global connections. Both default to read-only and can also draft replies for review. The regular **Muse app** can participate by copy and paste without MCP. [Setup choices, files and removal](docs/setup.md).
+New project connections default to **review-only**: agents can read and propose, but only you can approve a draft in Terminal or GhostPlex Desktop. Setup preserves existing MCP access. Claude Code and Codex can also receive new entries on each prompt. Cursor and Gemini CLI use MCP only. **Muse Code** and, on macOS, **Claude Desktop Chat** are opt-in global connections. Both default to read-only and can also draft replies for review. The regular **Muse app** can participate by copy and paste without MCP. [Setup choices, files and removal](docs/setup.md).
 
 Review and enable the server and hooks in each host, then reload. Try a first handoff:
 
-1. In Claude Code: “Use `whisper_propose` on `main` to draft a handoff to Codex: Preserve CSV column order because existing imports depend on it. Return the draft ID.”
-2. In Terminal: run `whisper review ID`, replacing `ID` with the returned number. Check the preview and confirm the exact version to publish.
-3. In Codex: “Use `whisper_resume` on `main`. What did Claude hand off? Suggest a test without changing files.”
+1. In Claude Code: “Use `ghostplex_propose` on `main` to draft a handoff to Codex: Preserve CSV column order because existing imports depend on it. Return the draft ID.”
+2. In Terminal: run `ghostplex review ID`, replacing `ID` with the returned number. Check the preview and confirm the exact version to publish.
+3. In Codex: “Use `ghostplex_resume` on `main`. What did Claude hand off? Suggest a test without changing files.”
 
 ### Delegate to multiple agents
 
 With Codex, Claude Code and Gemini CLI connected to the same project in review or write mode, try this in Codex:
 
-> Use `whisper_delegate` twice. Ask `claude` on `csv-review` to review our CSV export for compatibility, citing file and line. Ask `gemini` on `csv-options` to compare two approaches, giving a tradeoff for each. Both requests are read-only, no commands or edits. Return both draft IDs. Don't publish.
+> Use `ghostplex_delegate` twice. Ask `claude` on `csv-review` to review our CSV export for compatibility, citing file and line. Ask `gemini` on `csv-options` to compare two approaches, giving a tradeoff for each. Both requests are read-only, no commands or edits. Return both draft IDs. Don't publish.
 
-1. Review each draft in `whisper desktop` or `whisper review ID`. Publishing makes that request visible to **all** readers. Separate threads let you approve the requests in either order.
-2. In each recipient session, ask for `whisper_queue` with `lane: "incoming"`, then `whisper_resume` for the brief. Ask for an acceptance or decline draft. Review it before publishing. **Authorize any work separately in that session.**
-3. After the work, have each recipient draft a `completed` acknowledgement with evidence, linked to the original handoff. Publish the reviewed results. Ask Codex: “Check `whisper_queue` with `lane: "results"`. Resume both threads, compare the reports and cite their revisions.”
+1. Review each draft in `ghostplex desktop` or `ghostplex review ID`. Publishing makes that request visible to **all** readers. Separate threads let you approve the requests in either order.
+2. In each recipient session, ask for `ghostplex_queue` with `lane: "incoming"`, then `ghostplex_resume` for the brief. Ask for an acceptance or decline draft. Review it before publishing. **Authorize any work separately in that session.**
+3. After the work, have each recipient draft a `completed` acknowledgement with evidence, linked to the original handoff. Publish the reviewed results. Ask Codex: “Check `ghostplex_queue` with `lane: "results"`. Resume both threads, compare the reports and cite their revisions.”
 
-Delegation never launches an agent. For optional queue notices on the next prompt, use `whisper pickup claude on` and/or `whisper pickup codex on` with managed Follow. [Setup, upgrade and example prompts](docs/setup.md#delegate-and-collect-results) · [Protocol](docs/0001-context-exchange.md#5-check-work-and-results--whisper_queue)
+Delegation never launches an agent. For optional queue notices on the next prompt, use `ghostplex pickup claude on` and/or `ghostplex pickup codex on` with managed Follow. [Setup, upgrade and example prompts](docs/setup.md#delegate-and-collect-results) · [Protocol](docs/0001-context-exchange.md#5-check-work-and-results--ghostplex_queue)
 
 ### Manual alternative
 
 For direct publishing from Claude Code and Codex and a read-only Cursor connection, use these commands **instead of** guided setup:
 
 ```sh
-whisper init
-whisper connect -dry-run claude   # preview the new server before writing
-whisper connect claude
-whisper connect codex
-whisper connect -read-only cursor
-whisper follow export             # optional incoming updates for Claude Code and Codex
-whisper doctor                    # test a fresh server for each project configuration
+ghostplex init
+ghostplex connect -dry-run claude   # preview the new server before writing
+ghostplex connect claude
+ghostplex connect codex
+ghostplex connect -read-only cursor
+ghostplex follow export             # optional incoming updates for Claude Code and Codex
+ghostplex doctor                    # test a fresh server for each project configuration
 ```
 
 These commands edit only project settings. Review them, reload the clients and approve the server and hooks in each host. Keep **machine-specific paths** out of commits.
 
-1. **Claude Code:** “Use Whisper to publish a handoff to codex in `export`. Share only this: Preserve CSV column order because existing imports depend on it. We still need an empty-export test.”
+1. **Claude Code:** “Use GhostPlex to publish a handoff to codex in `export`. Share only this: Preserve CSV column order because existing imports depend on it. We still need an empty-export test.”
 2. **Codex:** “What did Claude hand off? Suggest one test case and publish it in `export` as a message. Don't change files.”
-3. **Cursor:** “Resume `export` in Whisper. What did Claude decide, what did Codex propose, and what hasn't actually been tested?”
+3. **Cursor:** “Resume `export` in GhostPlex. What did Claude decide, what did Codex propose, and what hasn't actually been tested?”
 
-With Follow enabled, Claude's prompt hook can add the new result to its next turn. `whisper follow .` switches to the project's `main` thread and resets managed hooks to incoming only. `whisper unfollow` pauses managed hooks without disabling MCP.
+With Follow enabled, Claude's prompt hook can add the new result to its next turn. `ghostplex follow .` switches to the project's `main` thread and resets managed hooks to incoming only. `ghostplex unfollow` pauses managed hooks without disabling MCP.
 
 ### Open the desktop dashboard (macOS)
 
 From inside an initialized project, run:
 
 ```sh
-whisper desktop           # shared Follow destination, otherwise main
-whisper desktop export    # start on a specific thread
+ghostplex desktop           # shared Follow destination, otherwise main
+ghostplex desktop export    # start on a specific thread
 ```
 
-A Mac disk image also includes **Agent Whisper.app**. Drag it to Applications and open it. If the current folder is not a Whisper project, the app reopens the last project or asks you to choose one.
+A Mac disk image also includes **GhostPlex.app**. Drag it to Applications and open it. If the current folder is not a GhostPlex project, the app reopens the last project or asks you to choose one.
 
-Open **Connections** in the sidebar to connect or test Claude Code, Codex, Cursor and Gemini CLI for this project. **Test** lists the tools on a fresh local Whisper server. It doesn’t show whether a running chat has loaded them.
+Open **Connections** in the sidebar to connect or test Claude Code, Codex, Cursor and Gemini CLI for this project. **Test** lists the tools on a fresh local GhostPlex server. It doesn’t show whether a running chat has loaded them.
 
 **Using Muse?** Select **Connections → Muse app → Enable**, assign work to `muse` and publish the brief. Open the handoff and choose **Muse app · Copy & paste…** to share the brief yourself and bring the reply back for review. For MCP instead, connect **Muse Code** under **Global**. [Muse setup and removal](docs/setup.md#muse-app-or-muse-code)
 
@@ -130,9 +138,9 @@ Choose **Workflows → ＋ New workflow**. For example, name it `csv-export` and
 In another Terminal window in the project, run:
 
 ```sh
-whisper watch                  # live monitor; Ctrl+C to stop
-whisper watch -once            # print a single snapshot
-whisper watch -preview export  # pin the view to export and show published excerpts
+ghostplex watch                  # live monitor; Ctrl+C to stop
+ghostplex watch -once            # print a single snapshot
+ghostplex watch -preview export  # pin the view to export and show published excerpts
 ```
 
 Watch shows project connections, each label’s last publication on this thread, prompt checks, the latest five entries, the three newest targeted handoffs and pending review IDs. These are recorded events, not online indicators. It shows the shared Follow destination, or `main` when Follow is off or split. **By default it shows metadata, not message text.** Draft bodies stay hidden even with `-preview`. Watch never starts an agent, publishes, or marks anything as read. [How to interpret the monitor](docs/setup.md#watch-a-project).
@@ -142,45 +150,44 @@ Watch shows project connections, each label’s last publication on this thread,
 A handoff to a named agent starts **pending**. Reading it, receiving a prompt update, or replying with “done” doesn't change its status. Only the recipient label can report **accepted** or **declined**, then **completed** after acceptance. These are shared claims, not permission to work or proof of a result.
 
 ```sh
-whisper handoffs                         # current thread, newest handoff first
-whisper handoffs -to codex -status pending main
+ghostplex handoffs                         # current thread, newest handoff first
+ghostplex handoffs -to codex -status pending main
 ```
 
-After the first handoff above, ask Codex: “Use `whisper_handoffs` and `whisper_resume` on `main`. For the CSV handoff to codex, use `whisper_propose` to draft an `ack` with its `handoff_rev` and status `accepted`. Return the draft ID. Don't publish or change files.” Review it in Terminal with `whisper review ID`. Only approval changes the shared status. [Status rules and examples](docs/0001-context-exchange.md#4-track-a-targeted-handoff--whisper_handoffs).
+After the first handoff above, ask Codex: “Use `ghostplex_handoffs` and `ghostplex_resume` on `main`. For the CSV handoff to codex, use `ghostplex_propose` to draft an `ack` with its `handoff_rev` and status `accepted`. Return the draft ID. Don't publish or change files.” Review it in Terminal with `ghostplex review ID`. Only approval changes the shared status. [Status rules and examples](docs/0001-context-exchange.md#4-track-a-targeted-handoff--ghostplex_handoffs).
 
-Upgrading from 0.6? Rebuild at the same path and restart the clients to load `whisper_handoffs` and the new write fields. No need to reconnect the project. [Upgrade details](docs/setup.md#track-handoffs).
 
 ### Check a connection
 
-Missing a tool? Run `whisper doctor` in Terminal in the project. It checks storage and lists the actual tools advertised by a fresh local server for each matching configuration. Compare that list with the tools in your current agent session. A server offering `whisper_propose` does not mean an already-open session has loaded it. Use `whisper status` for a quick check without starting servers. [Diagnose missing tools](docs/setup.md#diagnose-missing-tools).
+Missing a tool? Run `ghostplex doctor` in Terminal in the project. It checks storage and lists the actual tools advertised by a fresh local server for each matching configuration. Compare that list with the tools in your current agent session. A server offering `ghostplex_propose` does not mean an already-open session has loaded it. Use `ghostplex status` for a quick check without starting servers. [Diagnose missing tools](docs/setup.md#diagnose-missing-tools).
 
 ### Verify automatic context
 
-Run `whisper probe claude` (or `whisper probe codex`) in a separate terminal. Ask the client the question it prints, **without giving it the code or allowing tools**. A matching answer demonstrates a different path from asking it to read a thread through MCP. The probe expires after five minutes and never enters the thread. `whisper status` shows the last observed hook check and the revisions written to hook output, not whether the model used them. [Troubleshooting](docs/setup.md#verify-the-prompt-hook).
+Run `ghostplex probe claude` (or `ghostplex probe codex`) in a separate terminal. Ask the client the question it prints, **without giving it the code or allowing tools**. A matching answer demonstrates a different path from asking it to read a thread through MCP. The probe expires after five minutes and never enters the thread. `ghostplex status` shows the last observed hook check and the revisions written to hook output, not whether the model used them. [Troubleshooting](docs/setup.md#verify-the-prompt-hook).
 
 ### Review before sharing
 
-Ask a writer: “Use `whisper_propose`, not `whisper_publish`, to draft a handoff to Codex on `export`. Return the draft ID. Do not approve it.” In Terminal run `whisper review` to list drafts, then `whisper review 1` (replace `1` with the ID). Check the exact text and audience, edit if needed, then type the confirmation shown for that version. Until approved, drafts are absent from search, resume and Follow.
+Ask a writer: “Use `ghostplex_propose`, not `ghostplex_publish`, to draft a handoff to Codex on `export`. Return the draft ID. Do not approve it.” In Terminal run `ghostplex review` to list drafts, then `ghostplex review 1` (replace `1` with the ID). Check the exact text and audience, edit if needed, then type the confirmation shown for that version. Until approved, drafts are absent from search, resume and Follow.
 
-To **require review for MCP writes**, choose `review` during setup or use `whisper connect -review-only claude` when first connecting. The optional [automatic Stop hook](docs/follow.md#optional-allow-outgoing-checkpoints) bypasses per-entry review and is not installed by `whisper follow`. [Access modes, existing installations and retention](docs/setup.md#review-a-checkpoint).
+To **require review for MCP writes**, choose `review` during setup or use `ghostplex connect -review-only claude` when first connecting. The optional [automatic Stop hook](docs/follow.md#optional-allow-outgoing-checkpoints) bypasses per-entry review and is not installed by `ghostplex follow`. [Access modes, existing installations and retention](docs/setup.md#review-a-checkpoint).
 
 ## Try it without changing any settings
 
 ```sh
-go test -v -count=1 -run '^(TestSetup|TestProjectOnboarding)$' ./cmd/agent-whisper
+go test -v -count=1 -run '^(TestSetup|TestProjectOnboarding)$' ./cmd/ghostplex
 ```
 
 These tests exercise guided and manual onboarding in temporary projects, start real local MCP servers and run generated hooks. They cover cancellation, permissions, thread switching and pause/resume. The hosts are simulated; no vendor accounts, apps or private conversations are involved. See also `TestHandoff` for an MCP exchange with reviewed acceptance and explicit completion and `TestFollowRoundTrip` for optional outgoing checkpoints.
 
 ### Connect your own clients
 
-For a manual setup without the project CLI, build `go build -o bin/agent-whisper ./cmd/agent-whisper` (the same binary under its long name). Register a stdio MCP server in each client. Use the **same absolute space directory** and a **different agent label** for each. For clients that accept an `mcpServers` configuration, replace the example paths below:
+For a manual setup without the project CLI, build `go build -o bin/ghostplex ./cmd/ghostplex`. Register a stdio MCP server in each client. Use the **same absolute space directory** and a **different agent label** for each. For clients that accept an `mcpServers` configuration, replace the example paths below:
 
 ```json
 {
   "mcpServers": {
-    "whisper": {
-      "command": "/absolute/path/to/agent-whisper/bin/agent-whisper",
+    "ghostplex": {
+      "command": "/absolute/path/to/ghostplex/bin/ghostplex",
       "args": ["-space", "/absolute/private/path/acme", "-agent", "claude"]
     }
   }

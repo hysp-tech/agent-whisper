@@ -34,7 +34,7 @@ func TestChatModes(t *testing.T) {
 		previous = want
 	}
 	for _, spec := range []object{p.spec(c, Writer), (Project{Space: "/different", Binary: p.Binary}).spec(c, ReviewOnly), (Project{Space: p.Space, Binary: "/different"}).spec(c, Reader)} {
-		data, err := json.Marshal(object{"mcpServers": object{"whisper": spec}})
+		data, err := json.Marshal(object{"mcpServers": object{"ghostplex": spec}})
 		if err != nil {
 			t.Fatal(err)
 		}

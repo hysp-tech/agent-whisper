@@ -63,7 +63,7 @@ func (p Project) spec(c client, access Access) object {
 	return spec
 }
 
-func (p Project) server(c client) (config, Access, error) {
+func (p Project) serverConfig(c client) (config, error) {
 	key := "mcpServers"
 	if c.name == "codex" || c.name == "muse" {
 		key = "mcp_servers"
@@ -74,33 +74,49 @@ func (p Project) server(c client) (config, Access, error) {
 	}
 	e, err := load(path, key)
 	if err != nil {
-		return e, "", err
+		return e, err
 	}
 	if c.name == "muse" {
 		if e.before == nil {
 			e.root["schema_version"] = json.Number("1")
 		} else if e.root["schema_version"] != json.Number("1") {
-			return e, "", errors.New("Muse Code requires schema_version 1")
+			return e, errors.New("Muse Code requires schema_version 1")
 		}
 	}
-	value, exists := e.section["whisper"]
-	switch {
-	case !exists:
-		return e, absent, nil
-	case reflect.DeepEqual(value, p.spec(c, Writer)):
-		return e, Writer, nil
-	case reflect.DeepEqual(value, p.spec(c, Reader)):
-		return e, Reader, nil
-	case reflect.DeepEqual(value, p.spec(c, ReviewOnly)):
-		return e, ReviewOnly, nil
-	default:
+	return e, nil
+}
+
+func (p Project) server(c client) (config, Access, error) {
+	e, err := p.serverConfig(c)
+	if err != nil {
+		return e, "", err
+	}
+	if legacy, _ := e.section["whisper"].(object); isLegacyServer(legacy) {
 		return e, other, nil
+	}
+	value, exists := e.section["ghostplex"]
+	if !exists {
+		return e, absent, nil
+	}
+	return e, p.access(c, value), nil
+}
+
+func (p Project) access(c client, value any) Access {
+	switch {
+	case reflect.DeepEqual(value, p.spec(c, Writer)):
+		return Writer
+	case reflect.DeepEqual(value, p.spec(c, Reader)):
+		return Reader
+	case reflect.DeepEqual(value, p.spec(c, ReviewOnly)):
+		return ReviewOnly
+	default:
+		return other
 	}
 }
 
 func (p Project) Connect(name string, access Access, preview bool) (string, error) {
 	if isGlobal(name) {
-		return "", errors.New("global connections require explicit approval; use whisper setup or Desktop → Connections")
+		return "", errors.New("global connections require explicit approval; use ghostplex setup or Desktop → Connections")
 	}
 	i := slices.IndexFunc(clients, func(c client) bool { return c.name == name })
 	if i < 0 {
@@ -135,7 +151,7 @@ func (p Project) planServer(c client, access Access) (edit, []byte, error) {
 		return e.edit, nil, nil
 	}
 	if state != absent {
-		return edit{}, nil, fmt.Errorf("%s: existing whisper server differs; review it manually before reconnecting", e.path)
+		return edit{}, nil, fmt.Errorf("%s: existing ghostplex server differs; review it manually before reconnecting", e.path)
 	}
 	if strings.Contains(p.Space+p.Binary, "${") {
 		return edit{}, nil, errors.New("client paths containing ${...} may be expanded; use a different install path")
@@ -149,18 +165,18 @@ func (p Project) planServer(c client, access Access) (edit, []byte, error) {
 		if err != nil {
 			return edit{}, nil, err
 		}
-		addition = append([]byte("[mcp_servers.whisper]\n"), data...)
+		addition = append([]byte("[mcp_servers.ghostplex]\n"), data...)
 		e.after = slices.Concat(e.before, []byte("\n"), addition)
 		var check object
 		if err := toml.Unmarshal(e.after, &check); err != nil {
-			return edit{}, nil, fmt.Errorf("%s: cannot append [mcp_servers.whisper]: %w", e.path, err)
+			return edit{}, nil, fmt.Errorf("%s: cannot append [mcp_servers.ghostplex]: %w", e.path, err)
 		}
 	} else {
-		e.section["whisper"] = spec
+		e.section["ghostplex"] = spec
 		if err := e.encodeJSON(); err != nil {
 			return edit{}, nil, err
 		}
-		addition, err = json.MarshalIndent(object{"mcpServers": object{"whisper": spec}}, "", "  ")
+		addition, err = json.MarshalIndent(object{"mcpServers": object{"ghostplex": spec}}, "", "  ")
 		if err != nil {
 			return edit{}, nil, err
 		}
@@ -170,12 +186,16 @@ func (p Project) planServer(c client, access Access) (edit, []byte, error) {
 
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
+func (p Project) hookCommand(c client) string {
+	return quote(p.Binary) + " hook -space " + quote(p.Space) + " -agent " + c.name + " -follow"
+}
+
 func (p Project) managedHooks(c client, automatic bool) (edit, error) {
 	cfg, err := load(filepath.Join(p.Root, c.hooks), "hooks")
 	if err != nil {
 		return edit{}, err
 	}
-	cmd := quote(p.Binary) + " hook -space " + quote(p.Space) + " -agent " + c.name + " -follow"
+	cmd := p.hookCommand(c)
 	changed, err := ensureHook(cfg, "UserPromptSubmit", cmd)
 	if err != nil {
 		return edit{}, err
@@ -194,38 +214,45 @@ func (p Project) managedHooks(c client, automatic bool) (edit, error) {
 }
 
 func ensureHook(cfg config, event, cmd string) (bool, error) {
+	item, err := findHook(cfg, event, cmd)
+	if err != nil || item != nil {
+		return false, err
+	}
+	groups, _ := cfg.section[event].([]any)
+	entry := object{"type": "command", "command": cmd}
+	cfg.section[event] = append(groups, object{"hooks": []any{entry}})
+	return true, nil
+}
+
+func findHook(cfg config, event, cmd string) (object, error) {
 	hooks := cfg.section
 	var groups []any
 	if value, exists := hooks[event]; exists {
 		var ok bool
 		groups, ok = value.([]any)
 		if !ok {
-			return false, fmt.Errorf("%s: expected %s array", cfg.path, event)
+			return nil, fmt.Errorf("%s: expected %s array", cfg.path, event)
 		}
 	}
 	entry := object{"type": "command", "command": cmd}
-	found := false
+	var found object
 	for _, g := range groups {
 		group, _ := g.(object)
 		list, ok := group["hooks"].([]any)
 		if !ok {
-			return false, fmt.Errorf("%s: invalid %s hook group", cfg.path, event)
+			return nil, fmt.Errorf("%s: invalid %s hook group", cfg.path, event)
 		}
 		for _, h := range list {
 			item, _ := h.(object)
 			command, _ := item["command"].(string)
-			if reflect.DeepEqual(item, entry) && !found {
-				found = true
+			if reflect.DeepEqual(item, entry) && found == nil {
+				found = item
 				continue
 			}
 			if strings.Contains(command, " hook ") && strings.Contains(command, "-space") {
-				return false, fmt.Errorf("%s: review existing Whisper prompt hook before following", cfg.path)
+				return nil, fmt.Errorf("%s: review existing GhostPlex prompt hook before following", cfg.path)
 			}
 		}
 	}
-	if found {
-		return false, nil
-	}
-	hooks[event] = append(groups, object{"hooks": []any{entry}})
-	return true, nil
+	return found, nil
 }

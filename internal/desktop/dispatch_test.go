@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hysp-tech/agent-whisper/internal/project"
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/project"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
 // Exercise the process boundary without calling vendor models or touching a
 // real project. The stand-ins record invocation details outside the checkout.
-func runtimeFixture(t *testing.T, name, script string) (*session, *whisper.Store, request) {
+func runtimeFixture(t *testing.T, name, script string) (*session, *sac.Store, request) {
 	t.Helper()
 	s, store := fixture(t)
 	dir := t.TempDir()
@@ -34,14 +34,14 @@ printf '%s\n' "$@" > "$TRACE/args"
 	if _, err := s.project.Connect(name, project.ReviewOnly, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Publish(t.Context(), whisper.Publish{Thread: "main", Kind: "message", Text: "unrelated context"}); err != nil {
+	if _, err := store.Publish(t.Context(), sac.Publish{Thread: "main", Kind: "message", Text: "unrelated context"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Publish(t.Context(), whisper.Publish{Thread: "main", Base: 1, Kind: "handoff", To: name, Text: "Compare these options: A, B. $(never) --not-a-flag"}); err != nil {
+	if _, err := store.Publish(t.Context(), sac.Publish{Thread: "main", Base: 1, Kind: "handoff", To: name, Text: "Compare these options: A, B. $(never) --not-a-flag"}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.shutdown)
-	return s, store, request{Thread: "main", Base: 2, DesktopPage: whisper.DesktopPage{HandoffRev: 2}}
+	return s, store, request{Thread: "main", Base: 2, DesktopPage: sac.DesktopPage{HandoffRev: 2}}
 }
 
 func trace(t *testing.T, file string) string {
@@ -87,7 +87,7 @@ else
  printf '%s\n' '{"type":"result","subtype":"success","result":"accepted\nI can review"}'
 fi`)
 	ctx := t.Context()
-	v, err := s.snapshot(ctx, request{DesktopPage: whisper.DesktopPage{Board: &whisper.BoardQuery{}}})
+	v, err := s.snapshot(ctx, request{DesktopPage: sac.DesktopPage{Board: &sac.BoardQuery{}}})
 	if err != nil || !v.Agents[0].Available || !v.Agents[0].Recent {
 		t.Fatal(v, err)
 	}
@@ -195,7 +195,7 @@ func TestDispatchRevalidation(t *testing.T) {
 			case "disconnected":
 				err = os.Remove(filepath.Join(s.project.Root, ".codex", "config.toml"))
 			case "new revision":
-				_, err = store.Publish(ctx, whisper.Publish{Thread: "main", Base: 2, Kind: "message", Text: "new instructions"})
+				_, err = store.Publish(ctx, sac.Publish{Thread: "main", Base: 2, Kind: "message", Text: "new instructions"})
 			case "replaced executable":
 				err = os.WriteFile(p.Path, []byte("#!/bin/sh\nexit 0\n"), 0700)
 			case "local binary":
@@ -217,7 +217,7 @@ func TestDispatchRevalidation(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = s.startRun(ctx, request{Code: p.Code, Token: p.Token})
-			if err == nil || (change == "new revision" && !errors.Is(err, whisper.ErrConflict)) {
+			if err == nil || (change == "new revision" && !errors.Is(err, sac.ErrConflict)) {
 				t.Fatal(err)
 			}
 		})
@@ -269,10 +269,10 @@ printf 'accepted\nok\n'`)
 				waitForRun(t, s, "cancelled")
 			default:
 				if change == "new revision" {
-					_, err = store.Publish(ctx, whisper.Publish{Thread: "main", Base: 2, Kind: "message", Text: "new"})
+					_, err = store.Publish(ctx, sac.Publish{Thread: "main", Base: 2, Kind: "message", Text: "new"})
 				} else {
 					want = 1
-					_, err = writer(t, s.project.Space, "codex").Propose(ctx, whisper.Publish{Thread: "main", Base: 2, Kind: "ack", Status: "accepted", HandoffRev: 2, Text: "other draft"})
+					_, err = writer(t, s.project.Space, "codex").Propose(ctx, sac.Publish{Thread: "main", Base: 2, Kind: "ack", Status: "accepted", HandoffRev: 2, Text: "other draft"})
 				}
 				if err != nil {
 					t.Fatal(err)

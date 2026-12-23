@@ -17,7 +17,7 @@ import (
 	"path/filepath"
 	"unsafe"
 
-	"github.com/hysp-tech/agent-whisper/internal/project"
+	"github.com/hysp-tech/ghostplex/internal/project"
 )
 
 func lastProjectFile() (string, error) {
@@ -25,7 +25,7 @@ func lastProjectFile() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(home, "Library", "Application Support", "Agent Whisper")
+	dir := filepath.Join(home, "Library", "Application Support", "GhostPlex")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
@@ -46,6 +46,9 @@ func recalledProject() string {
 		return ""
 	}
 	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		data, err = os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(path)), "Agent Whisper", "last-project"))
+	}
 	if err != nil {
 		return ""
 	}
@@ -89,7 +92,7 @@ func locateOrOpen() (project.Project, error) {
 	}
 	p, err := project.Locate(false)
 	if err != nil {
-		msg := C.CString("No Whisper project found in that folder. Run whisper init at the project root first.")
+		msg := C.CString("No GhostPlex project found in that folder. Run ghostplex init at the project root first.")
 		C.showAppAlert(msg)
 		C.free(unsafe.Pointer(msg))
 		return project.Project{}, err
@@ -98,7 +101,7 @@ func locateOrOpen() (project.Project, error) {
 	return p, nil
 }
 
-// OpenProject finds the current Whisper project. A bare app launch can reopen
+// OpenProject finds the current GhostPlex project. A bare app launch can reopen
 // the last folder or ask for one.
 func OpenProject() (project.Project, error) {
 	return locateOrOpen()

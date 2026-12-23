@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/hysp-tech/agent-whisper/internal/follow"
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/follow"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
 type Project struct {
@@ -46,7 +46,7 @@ func Locate(initialize bool) (Project, error) {
 }
 
 func (p Project) initialize() error {
-	s, err := whisper.Open(p.Space, "local", false)
+	s, err := sac.Open(p.Space, "local", false)
 	if err != nil {
 		return err
 	}
@@ -57,19 +57,41 @@ func (p Project) initialize() error {
 // must not create directories or migrate the database before confirmation.
 func SetupTarget() (Project, error) { return locate(false, true) }
 
-func locate(initialize, setup bool) (Project, error) {
-	home := os.Getenv("AGENT_WHISPER_HOME")
-	if home == "" {
-		user, err := os.UserHomeDir()
-		if err != nil {
-			return Project{}, err
+// Keep upgraded installations on their existing private root. Moving it would
+// strand running servers, whose space and hook arguments are absolute paths.
+func storageHome() (string, error) {
+	for _, key := range []string{"GHOSTPLEX_HOME", "AGENT_WHISPER_HOME"} {
+		if home := os.Getenv(key); home != "" {
+			return home, nil
 		}
-		home = filepath.Join(user, ".agent-whisper")
+	}
+	user, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	current, legacy := filepath.Join(user, ".ghostplex"), filepath.Join(user, ".agent-whisper")
+	if _, err := os.Stat(legacy); errors.Is(err, os.ErrNotExist) {
+		return current, nil
+	} else if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(current); errors.Is(err, os.ErrNotExist) {
+		return legacy, nil
+	} else if err != nil {
+		return "", err
+	}
+	return "", errors.New("both ~/.ghostplex and ~/.agent-whisper exist; set GHOSTPLEX_HOME to the intended private directory")
+}
+
+func locate(initialize, setup bool) (Project, error) {
+	home, err := storageHome()
+	if err != nil {
+		return Project{}, err
 	}
 	if !filepath.IsAbs(home) {
-		return Project{}, errors.New("AGENT_WHISPER_HOME must be absolute")
+		return Project{}, errors.New("GHOSTPLEX_HOME must be absolute")
 	}
-	home, err := physicalPath(filepath.Clean(home))
+	home, err = physicalPath(filepath.Clean(home))
 	if err != nil {
 		return Project{}, err
 	}
@@ -95,7 +117,7 @@ func locate(initialize, setup bool) (Project, error) {
 		_, err := os.Stat(filepath.Join(space, "context.sqlite"))
 		if initialize || (setup && (candidate.Root == root || err == nil)) {
 			if rel, err := filepath.Rel(root, space); err == nil && filepath.IsLocal(rel) {
-				return Project{}, errors.New("choose an AGENT_WHISPER_HOME outside the project")
+				return Project{}, errors.New("choose a GHOSTPLEX_HOME outside the project")
 			}
 			if initialize {
 				return p, nil
@@ -112,7 +134,7 @@ func locate(initialize, setup bool) (Project, error) {
 			if setup {
 				return candidate, nil
 			}
-			return Project{}, errors.New("no Whisper project found; run 'whisper init' at the project root")
+			return Project{}, errors.New("no GhostPlex project found; run 'ghostplex init' at the project root")
 		}
 		root = parent
 	}
@@ -159,11 +181,11 @@ func decodeBinding(data []byte) (Binding, error) {
 			return Binding{}, errors.New("invalid split follow binding")
 		}
 		for _, agent := range b.Agents {
-			if !whisper.ValidLabel(b.Threads[agent]) {
+			if !sac.ValidLabel(b.Threads[agent]) {
 				return Binding{}, errors.New("invalid follow thread")
 			}
 		}
-	} else if !whisper.ValidLabel(b.Thread) {
+	} else if !sac.ValidLabel(b.Thread) {
 		return Binding{}, errors.New("invalid follow thread")
 	}
 	if len(b.Agents) == 0 || (len(b.Automatic) > 0 && !filepath.IsAbs(b.AutoRoot)) || (len(b.Pickup) > 0 && !filepath.IsAbs(b.PickupRoot)) {
@@ -236,10 +258,10 @@ func (p Project) SetPickup(agent string, on bool) error {
 		}
 		a, err := p.agentStatus(c, b)
 		if err != nil || a.Thread == "" || a.HookMissing || a.Access == absent || a.Access == other {
-			return fmt.Errorf("pickup requires a matching %s connection and managed prompt hook; check 'whisper doctor'", agent)
+			return fmt.Errorf("pickup requires a matching %s connection and managed prompt hook; check 'ghostplex doctor'", agent)
 		}
 		if (len(b.Pickup) > 0 && b.PickupRoot != p.Root) || (len(b.Automatic) > 0 && b.AutoRoot != p.Root) {
-			return errors.New("follow project changed; check settings with 'whisper doctor'")
+			return errors.New("follow project changed; check settings with 'ghostplex doctor'")
 		}
 		b.PickupRoot = p.Root
 	}
@@ -278,7 +300,7 @@ func (p Project) Unfollow() error {
 // Plan all hook edits first. A conflicting client file must not partially
 // activate a new binding. Installed hooks are inert until the last write.
 func (p Project) Follow(thread string, preview bool) ([]string, error) {
-	if !whisper.ValidLabel(thread) {
+	if !sac.ValidLabel(thread) {
 		return nil, errors.New("invalid thread: use 1-64 lowercase letters, digits, dots, underscores or dashes; start with a letter or digit")
 	}
 	b := Binding{Thread: thread}
@@ -295,7 +317,7 @@ func (p Project) Follow(thread string, preview bool) ([]string, error) {
 			continue
 		}
 		if state == other {
-			return nil, fmt.Errorf("%s: existing whisper server does not match this installation", c.mcp)
+			return nil, fmt.Errorf("%s: existing ghostplex server does not match this installation", c.mcp)
 		}
 		e, err := p.managedHooks(c, b.Auto(c.name))
 		if err != nil {
@@ -355,9 +377,9 @@ func (p Project) Status() (string, error) {
 		return "", err
 	}
 	var out strings.Builder
-	var store *whisper.Store
+	var store *sac.Store
 	if len(b.Agents) != 0 {
-		store, err = whisper.Open(p.Space, "local", true)
+		store, err = sac.Open(p.Space, "local", true)
 		if err != nil {
 			return "", err
 		}
@@ -404,7 +426,7 @@ func (p Project) Status() (string, error) {
 	if len(b.Agents) == 0 {
 		out.WriteString("Follow: off\n")
 	} else {
-		out.WriteString("Hook output does not confirm model receipt. Try 'whisper probe claude' or 'whisper probe codex'.\n")
+		out.WriteString("Hook output does not confirm model receipt. Try 'ghostplex probe claude' or 'ghostplex probe codex'.\n")
 	}
 	return out.String(), nil
 }

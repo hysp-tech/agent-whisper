@@ -9,14 +9,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hysp-tech/agent-whisper/internal/project"
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/project"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
-func fixture(t *testing.T) (*session, *whisper.Store) {
+func fixture(t *testing.T) (*session, *sac.Store) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AGENT_WHISPER_HOME", filepath.Join(t.TempDir(), "store"))
+	t.Setenv("GHOSTPLEX_HOME", filepath.Join(t.TempDir(), "store"))
 	t.Chdir(t.TempDir())
 	p, err := project.Locate(true)
 	if err != nil {
@@ -25,9 +25,9 @@ func fixture(t *testing.T) (*session, *whisper.Store) {
 	return &session{project: p}, writer(t, p.Space, "claude")
 }
 
-func writer(t *testing.T, space, label string) *whisper.Store {
+func writer(t *testing.T, space, label string) *sac.Store {
 	t.Helper()
-	store, err := whisper.Open(space, label, false)
+	store, err := sac.Open(space, label, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,12 +49,12 @@ func TestDesktopSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := range 22 {
-		if _, err := agent.Publish(ctx, whisper.Publish{Thread: "work", Base: int64(i), Kind: "handoff", To: "codex", Text: "public <b>"}); err != nil {
+		if _, err := agent.Publish(ctx, sac.Publish{Thread: "work", Base: int64(i), Kind: "handoff", To: "codex", Text: "public <b>"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for range 6 {
-		if _, err := agent.Propose(ctx, whisper.Publish{Thread: "other", Kind: "message", Text: "private body"}); err != nil {
+		if _, err := agent.Propose(ctx, sac.Publish{Thread: "other", Kind: "message", Text: "private body"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -73,7 +73,7 @@ func TestDesktopSnapshot(t *testing.T) {
 	if len(v.Agents) != 1 || v.Agents[0].Thread != "work" || v.LastPublished["claude"].Rev != 22 || len(v.Entries) != 20 || v.Entries[0].Rev != 3 || v.Tracking.NextBefore != 15 {
 		t.Fatal(v)
 	}
-	older, err := s.snapshot(ctx, request{Thread: "work", DesktopPage: whisper.DesktopPage{Before: 3, HandoffsBefore: 15}})
+	older, err := s.snapshot(ctx, request{Thread: "work", DesktopPage: sac.DesktopPage{Before: 3, HandoffsBefore: 15}})
 	if err != nil || older.Head != 22 || len(older.Entries) != 2 || older.Entries[1].Rev != 2 || older.Tracking.Handoffs[0].Rev != 14 {
 		t.Fatal(older, err)
 	}
@@ -92,11 +92,11 @@ func TestDesktopSnapshot(t *testing.T) {
 func TestReviewBoundToPreview(t *testing.T) {
 	s, agent := fixture(t)
 	ctx := t.Context()
-	if _, err := agent.Publish(ctx, whisper.Publish{Thread: "main", Kind: "handoff", To: "codex", Text: "review\n\u202e"}); err != nil {
+	if _, err := agent.Publish(ctx, sac.Publish{Thread: "main", Kind: "handoff", To: "codex", Text: "review\n\u202e"}); err != nil {
 		t.Fatal(err)
 	}
 	codex := writer(t, s.project.Space, "codex")
-	p, err := codex.Propose(ctx, whisper.Publish{Thread: "main", Base: 1, Kind: "ack", HandoffRev: 1, Status: "accepted", Text: "draft\r\n"})
+	p, err := codex.Propose(ctx, sac.Publish{Thread: "main", Base: 1, Kind: "ack", HandoffRev: 1, Status: "accepted", Text: "draft\r\n"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestReviewBoundToPreview(t *testing.T) {
 func TestReviewRacesAndCancel(t *testing.T) {
 	s, agent := fixture(t)
 	ctx := t.Context()
-	p := whisper.Publish{Thread: "main", Kind: "decision", Text: "original"}
+	p := sac.Publish{Thread: "main", Kind: "decision", Text: "original"}
 	proposal, err := agent.Propose(ctx, p)
 	if err != nil {
 		t.Fatal(err)
@@ -178,14 +178,14 @@ func TestReviewRacesAndCancel(t *testing.T) {
 	if _, err := agent.Publish(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.handle(ctx, request{Action: "publish", Token: v.Token}); !errors.Is(err, whisper.ErrConflict) {
+	if _, err := s.handle(ctx, request{Action: "publish", Token: v.Token}); !errors.Is(err, sac.ErrConflict) {
 		t.Fatal(err)
 	}
 	d, err = s.inspect(ctx, proposal.ID)
 	if err != nil || d.Head == d.Draft.Base {
 		t.Fatal(d, err)
 	}
-	if _, err := s.handle(ctx, request{Action: "preview", Token: d.Token}); !errors.Is(err, whisper.ErrConflict) {
+	if _, err := s.handle(ctx, request{Action: "preview", Token: d.Token}); !errors.Is(err, sac.ErrConflict) {
 		t.Fatal(err)
 	}
 	if _, err := s.handle(ctx, request{Action: "discard", Token: d.Token}); err != nil {
@@ -225,11 +225,11 @@ func TestAssignmentThroughResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := result.(whisper.Proposal).ID
+	id := result.(sac.Proposal).ID
 	if v, err := s.snapshot(ctx, request{Thread: "export"}); err != nil || v.Head != 0 || v.Pending != 1 || len(v.Tracking.Handoffs) != 0 || !v.Agents[0].CanAssign {
 		t.Fatal(v, err)
 	}
-	if matches, err := claude.Find(ctx, whisper.Find{}); err != nil || len(matches.Entries) != 0 {
+	if matches, err := claude.Find(ctx, sac.Find{}); err != nil || len(matches.Entries) != 0 {
 		t.Fatal(matches, err)
 	}
 	approve := func(id int64, edit *string) {
@@ -249,7 +249,7 @@ func TestAssignmentThroughResult(t *testing.T) {
 	}
 	edited := "Suggest an empty CSV export test. No file changes."
 	approve(id, &edited)
-	focus := request{Thread: "export", DesktopPage: whisper.DesktopPage{HandoffRev: 1}}
+	focus := request{Thread: "export", DesktopPage: sac.DesktopPage{HandoffRev: 1}}
 	v, err := s.snapshot(ctx, focus)
 	if err != nil || v.HandoffRev != 1 || len(v.Entries) != 1 || v.Pending != 0 || v.Tracking.Handoffs[0].Status != "pending" {
 		t.Fatal(v, err)
@@ -257,7 +257,7 @@ func TestAssignmentThroughResult(t *testing.T) {
 	if e := v.Entries[0]; e.Agent != "user" || e.Kind != "handoff" || e.To != "claude" || e.Text != edited || e.Thread != "export" {
 		t.Fatal(e)
 	}
-	ack := whisper.Publish{Thread: "export", Base: 1, Kind: "ack", HandoffRev: 1, Status: "accepted", Text: "Can review"}
+	ack := sac.Publish{Thread: "export", Base: 1, Kind: "ack", HandoffRev: 1, Status: "accepted", Text: "Can review"}
 	for _, status := range []string{"accepted", "completed"} {
 		if status == "completed" {
 			ack.Base, ack.Status, ack.Text = 2, status, "Assert header only, in the original order."
@@ -310,11 +310,11 @@ func TestAssignmentChecksCurrentRecipientAndBase(t *testing.T) {
 			t.Fatal("accepted invalid assignment", r)
 		}
 	}
-	if _, err := agent.Publish(ctx, whisper.Publish{Thread: "main", Kind: "message", Text: "new context"}); err != nil {
+	if _, err := agent.Publish(ctx, sac.Publish{Thread: "main", Kind: "message", Text: "new context"}); err != nil {
 		t.Fatal(err)
 	}
 	r := request{Thread: "main", To: "claude", Text: &brief}
-	if _, err := s.assign(ctx, r); !errors.Is(err, whisper.ErrConflict) {
+	if _, err := s.assign(ctx, r); !errors.Is(err, sac.ErrConflict) {
 		t.Fatal(err)
 	}
 	if n, err := agent.DraftCount(ctx); err != nil || n != 0 {
@@ -336,13 +336,13 @@ func TestDesktopInboxActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	user := writer(t, s.project.Space, "user")
-	if _, err := user.Publish(ctx, whisper.Publish{Thread: "export", Kind: "handoff", To: "claude", Text: "brief"}); err != nil {
+	if _, err := user.Publish(ctx, sac.Publish{Thread: "export", Kind: "handoff", To: "claude", Text: "brief"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := agent.Publish(ctx, whisper.Publish{Thread: "export", Base: 1, Kind: "ack", HandoffRev: 1, Status: "declined", Text: "no access"}); err != nil {
+	if _, err := agent.Publish(ctx, sac.Publish{Thread: "export", Base: 1, Kind: "ack", HandoffRev: 1, Status: "declined", Text: "no access"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := agent.Propose(ctx, whisper.Publish{Thread: "drafts", Kind: "message", Text: "private draft"}); err != nil {
+	if _, err := agent.Propose(ctx, sac.Publish{Thread: "drafts", Kind: "message", Text: "private draft"}); err != nil {
 		t.Fatal(err)
 	}
 	call := func(raw string) view {
@@ -413,7 +413,7 @@ func TestAssignmentOptionalSections(t *testing.T) {
 			}
 		})
 	}
-	if q, err := claude.Queue(ctx, whisper.QueueQuery{}); err != nil || len(q.Items) != 0 {
+	if q, err := claude.Queue(ctx, sac.QueueQuery{}); err != nil || len(q.Items) != 0 {
 		t.Fatal(q, err)
 	}
 }
@@ -440,7 +440,7 @@ func TestStructuredAssignmentFromBoard(t *testing.T) {
 		t.Fatal(n, err)
 	}
 	var reply struct {
-		Data  whisper.Proposal
+		Data  sac.Proposal
 		Error string
 	}
 	if err := json.Unmarshal([]byte(s.respond(raw)), &reply); err != nil || reply.Error != "" || reply.Data.ID == 0 {
@@ -449,7 +449,7 @@ func TestStructuredAssignmentFromBoard(t *testing.T) {
 	if snapshot := s.respond(`{"Action":"snapshot","Board":{}}`); strings.Contains(snapshot, "Check export") || !strings.Contains(snapshot, `"Pending":1`) {
 		t.Fatal(snapshot)
 	}
-	if q, err := claude.Queue(ctx, whisper.QueueQuery{}); err != nil || len(q.Items) != 0 {
+	if q, err := claude.Queue(ctx, sac.QueueQuery{}); err != nil || len(q.Items) != 0 {
 		t.Fatal(q, err)
 	}
 	d, err := s.inspect(ctx, reply.Data.ID)
@@ -465,7 +465,7 @@ func TestStructuredAssignmentFromBoard(t *testing.T) {
 	if _, err := s.handle(ctx, request{Action: "publish", Token: preview.Token}); err != nil {
 		t.Fatal(err)
 	}
-	v, err := s.snapshot(ctx, request{Thread: "new-task", DesktopPage: whisper.DesktopPage{Board: &whisper.BoardQuery{}, HandoffRev: 1}})
+	v, err := s.snapshot(ctx, request{Thread: "new-task", DesktopPage: sac.DesktopPage{Board: &sac.BoardQuery{}, HandoffRev: 1}})
 	if err != nil || v.Pending != 0 || v.Board.Workloads["claude"].Pending != 1 || len(v.Entries) != 1 || v.Entries[0].Text != edit {
 		t.Fatal(v, err)
 	}
@@ -485,7 +485,7 @@ func TestWorkflowBridge(t *testing.T) {
 	if _, err := s.project.Connect("cursor", project.Reader, false); err != nil {
 		t.Fatal(err)
 	}
-	r := request{Action: "createWorkflow", Plan: whisper.WorkflowPlan{Name: "export", Objective: "private workflow goal", Tasks: []whisper.WorkflowTask{{To: "claude", Focus: "tests"}, {To: "cursor", Focus: "design"}}}}
+	r := request{Action: "createWorkflow", Plan: sac.WorkflowPlan{Name: "export", Objective: "private workflow goal", Tasks: []sac.WorkflowTask{{To: "claude", Focus: "tests"}, {To: "cursor", Focus: "design"}}}}
 	if _, err := s.handle(ctx, r); err == nil {
 		t.Fatal("assigned read-only client")
 	}
@@ -508,10 +508,10 @@ func TestWorkflowBridge(t *testing.T) {
 func TestThreadPostWithoutAgentConnection(t *testing.T) {
 	s, writer := fixture(t)
 	ctx := t.Context()
-	if _, err := s.handle(ctx, request{Action: "createThread", Thread: "notes", Settings: whisper.ThreadSettings{Pinned: true}}); err != nil {
+	if _, err := s.handle(ctx, request{Action: "createThread", Thread: "notes", Settings: sac.ThreadSettings{Pinned: true}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.handle(ctx, request{Action: "editThread", Thread: "notes", Settings: whisper.ThreadSettings{Description: "local", Version: 1}}); err != nil {
+	if _, err := s.handle(ctx, request{Action: "editThread", Thread: "notes", Settings: sac.ThreadSettings{Description: "local", Version: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	text := "Decision for everyone"
@@ -524,7 +524,7 @@ func TestThreadPostWithoutAgentConnection(t *testing.T) {
 	if err != nil || v.Head != 0 || v.Pending != 1 || len(v.Agents) != 0 || v.Threads[1].Description != "local" {
 		t.Fatal(v, err)
 	}
-	d, err := s.inspect(ctx, proposal.(whisper.Proposal).ID)
+	d, err := s.inspect(ctx, proposal.(sac.Proposal).ID)
 	if err != nil || d.Draft.Agent != "user" || d.Draft.Kind != "message" || d.Draft.To != "" {
 		t.Fatal(d, err)
 	}
@@ -536,13 +536,13 @@ func TestThreadPostWithoutAgentConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := preview.(review)
-	if _, err := writer.Publish(ctx, whisper.Publish{Thread: "notes", Kind: "message", Text: "advanced"}); err != nil {
+	if _, err := writer.Publish(ctx, sac.Publish{Thread: "notes", Kind: "message", Text: "advanced"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.handle(ctx, request{Action: "publish", Token: p.Token}); !errors.Is(err, whisper.ErrConflict) {
+	if _, err := s.handle(ctx, request{Action: "publish", Token: p.Token}); !errors.Is(err, sac.ErrConflict) {
 		t.Fatal(err)
 	}
-	if _, err := s.handle(ctx, r); !errors.Is(err, whisper.ErrConflict) {
+	if _, err := s.handle(ctx, r); !errors.Is(err, sac.ErrConflict) {
 		t.Fatal(err)
 	}
 	if count, err := writer.DraftCount(ctx); err != nil || count != 1 {

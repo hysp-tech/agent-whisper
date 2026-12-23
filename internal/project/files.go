@@ -73,7 +73,7 @@ func (e edit) apply() error {
 }
 
 func replace(path string, data []byte, mode os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".whisper-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".ghostplex-*")
 	if err != nil {
 		return err
 	}

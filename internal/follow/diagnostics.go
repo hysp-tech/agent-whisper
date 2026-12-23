@@ -8,8 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/hysp-tech/agent-whisper/internal/localdb"
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/localdb"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
 // Only managed prompt hooks report checks. A check describes the last session
@@ -55,7 +55,7 @@ func (b *binding) claimProbe(ctx context.Context) (string, error) {
 	return code, err
 }
 
-func (b *binding) recordCheck(ctx context.Context, tx *sql.Tx, seen int64, entries []whisper.Entry, probe string) error {
+func (b *binding) recordCheck(ctx context.Context, tx *sql.Tx, seen int64, entries []sac.Entry, probe string) error {
 	var first, last any
 	if len(entries) > 0 {
 		first, last = entries[0].Rev, entries[len(entries)-1].Rev

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hysp-tech/agent-whisper/internal/project"
-	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/hysp-tech/ghostplex/internal/project"
+	"github.com/hysp-tech/ghostplex/internal/sac"
 )
 
 // A serial bridge serves one window and one review at a time. Neither the
@@ -33,11 +33,11 @@ type request struct {
 	Client, Mode       string
 	Status             string
 	Enabled            bool
-	Plan               whisper.WorkflowPlan
-	Settings           whisper.ThreadSettings
+	Plan               sac.WorkflowPlan
+	Settings           sac.ThreadSettings
 	Changes            []project.SubscriptionChange
 	Replace            int64
-	whisper.DesktopPage
+	sac.DesktopPage
 	ID, Base                         int64
 	Through                          map[string]int64
 	ReplyRev                         int64
@@ -48,7 +48,7 @@ type request struct {
 }
 
 type review struct {
-	Draft                   whisper.Draft
+	Draft                   sac.Draft
 	Head                    int64
 	Original, Quoted, Token string
 	previewed               bool
@@ -57,7 +57,7 @@ type review struct {
 
 type view struct {
 	Project, Root, Space string
-	whisper.Activity
+	sac.Activity
 	ChatAccess   project.Access
 	ChatLastCall string
 	MuseApp      bool
@@ -96,7 +96,7 @@ func (s *session) snapshot(ctx context.Context, r request) (view, error) {
 		switch {
 		case a.Unavailable:
 			item.MCP = "other configuration"
-			item.Access = "Check settings · whisper doctor"
+			item.Access = "Check settings · ghostplex doctor"
 			item.CanAssign = false
 		case a.HookMissing:
 			item.Access += " · missing hook"
@@ -161,41 +161,41 @@ func (s *session) snapshot(ctx context.Context, r request) (view, error) {
 // Assignments use the normal draft queue. Recheck project settings rather
 // than trusting an old picker, and never substitute a new head for the one
 // displayed when the user started writing. Propose checks it atomically.
-func (s *session) assign(ctx context.Context, r request) (whisper.Proposal, error) {
-	if !whisper.ValidLabel(r.Thread) {
-		return whisper.Proposal{}, errors.New("provide a valid thread name")
+func (s *session) assign(ctx context.Context, r request) (sac.Proposal, error) {
+	if !sac.ValidLabel(r.Thread) {
+		return sac.Proposal{}, errors.New("provide a valid thread name")
 	}
 	if r.Text != nil && (r.Objective != "" || r.Constraints != "" || r.Evidence != "") {
-		return whisper.Proposal{}, errors.New("choose a structured assignment or a plain brief, not both")
+		return sac.Proposal{}, errors.New("choose a structured assignment or a plain brief, not both")
 	}
 	v, err := s.snapshot(ctx, request{Thread: r.Thread})
 	if err != nil {
-		return whisper.Proposal{}, err
+		return sac.Proposal{}, err
 	}
 	if !slices.ContainsFunc(v.Agents, func(a agent) bool { return a.Name == r.To && a.CanAssign }) {
-		return whisper.Proposal{}, errors.New("choose an agent enabled for handoffs in Connections")
+		return sac.Proposal{}, errors.New("choose an agent enabled for handoffs in Connections")
 	}
-	store, err := whisper.Open(s.project.Space, "user", false)
+	store, err := sac.Open(s.project.Space, "user", false)
 	if err != nil {
-		return whisper.Proposal{}, err
+		return sac.Proposal{}, err
 	}
 	defer store.Close()
-	p := whisper.Publish{Thread: r.Thread, Base: r.Base, Kind: "handoff", To: r.To}
+	p := sac.Publish{Thread: r.Thread, Base: r.Base, Kind: "handoff", To: r.To}
 	if r.Text != nil {
 		p.Text = *r.Text
 	} else {
 		if r.Workflow != nil {
-			return whisper.Proposal{}, errors.New("provide the workflow brief")
+			return sac.Proposal{}, errors.New("provide the workflow brief")
 		}
 		if strings.TrimSpace(r.Objective) == "" {
-			return whisper.Proposal{}, errors.New("enter an objective")
+			return sac.Proposal{}, errors.New("enter an objective")
 		}
-		d := whisper.Delegation{Objective: r.Objective, Constraints: r.Constraints, Evidence: r.Evidence}
+		d := sac.Delegation{Objective: r.Objective, Constraints: r.Constraints, Evidence: r.Evidence}
 		p.Text = d.Brief()
 	}
 	if r.Workflow != nil {
 		id, err := store.DraftWorkflowStep(ctx, *r.Workflow, r.Replace, p)
-		return whisper.Proposal{ID: id}, err
+		return sac.Proposal{ID: id}, err
 	}
 	return store.Propose(ctx, p)
 }
@@ -205,9 +205,9 @@ func (s *session) inspect(ctx context.Context, id int64) (review, error) {
 	if id <= 0 {
 		return review{}, errors.New("select one pending draft")
 	}
-	// As in whisper review, an explicit inspection opens the local reviewer,
+	// As in ghostplex review, an explicit inspection opens the local reviewer,
 	// including upgrading older stores. Polling never opens a writer.
-	store, err := whisper.Open(s.project.Space, "local", false)
+	store, err := sac.Open(s.project.Space, "local", false)
 	if err != nil {
 		return review{}, err
 	}
@@ -247,12 +247,12 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 		if r.Text == nil || strings.TrimSpace(*r.Text) == "" {
 			return nil, errors.New("paste the reply from Muse")
 		}
-		store, err := whisper.Open(s.project.Space, "muse", false)
+		store, err := sac.Open(s.project.Space, "muse", false)
 		if err != nil {
 			return nil, err
 		}
 		defer store.Close()
-		return store.ProposeResponse(ctx, whisper.Publish{Kind: "ack", Thread: r.Thread, Base: r.Base,
+		return store.ProposeResponse(ctx, sac.Publish{Kind: "ack", Thread: r.Thread, Base: r.Base,
 			HandoffRev: r.HandoffRev, Status: r.Status, Text: "[Manually relayed from Muse] " + *r.Text})
 	case "testConnection":
 		return s.project.TestConnection(ctx, r.Client)
@@ -275,7 +275,7 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 	case "stopRun":
 		return nil, s.stopRun(r.Token)
 	case "seen", "reviewResult":
-		store, err := whisper.Open(s.project.Space, "local", false)
+		store, err := sac.Open(s.project.Space, "local", false)
 		if err != nil {
 			return nil, err
 		}
@@ -285,7 +285,7 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 		}
 		return nil, store.ReviewResult(ctx, r.Thread, r.HandoffRev, r.ReplyRev)
 	case "createThread", "editThread", "post":
-		store, err := whisper.Open(s.project.Space, "user", false)
+		store, err := sac.Open(s.project.Space, "user", false)
 		if err != nil {
 			return nil, err
 		}
@@ -294,10 +294,10 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 			if r.Text == nil {
 				return nil, errors.New("write a message")
 			}
-			return store.Propose(ctx, whisper.Publish{Thread: r.Thread, Base: r.Base, Kind: "message", Text: *r.Text})
+			return store.Propose(ctx, sac.Publish{Thread: r.Thread, Base: r.Base, Kind: "message", Text: *r.Text})
 		}
 		id, err := store.SaveThread(ctx, r.Thread, r.Settings, r.Action == "createThread", r.Text)
-		return whisper.Proposal{ID: id}, err
+		return sac.Proposal{ID: id}, err
 	case "subscriptions":
 		lock, err := claim(filepath.Join(s.project.Space, "subscriptions.lock"))
 		if err != nil {
@@ -315,7 +315,7 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 				return nil, errors.New("choose agents enabled for handoffs in Connections")
 			}
 		}
-		store, err := whisper.Open(s.project.Space, "user", false)
+		store, err := sac.Open(s.project.Space, "user", false)
 		if err != nil {
 			return nil, err
 		}
@@ -337,7 +337,7 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 	case "preview":
 		v.previewed = false
 		if v.Head != v.Draft.Base {
-			return nil, whisper.ErrConflict
+			return nil, sac.ErrConflict
 		}
 		candidate := v.Draft.Publish
 		if r.Text != nil {
@@ -357,7 +357,7 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 			}
 			approved = &v.candidate
 		}
-		store, err := whisper.Open(s.project.Space, "local", false)
+		store, err := sac.Open(s.project.Space, "local", false)
 		if err != nil {
 			return nil, err
 		}

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Assemble Agent Whisper.app from a built whisper binary.
+# Assemble GhostPlex.app from a built ghostplex binary.
 #
 # Usage:
-#   scripts/make-app.sh --bin PATH --version 0.13.0 --out DIR
+#   scripts/make-app.sh --bin PATH --version 0.19.0 --out DIR
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,11 +32,11 @@ if [[ ! -f "$ROOT/packaging/AppIcon.icns" ]]; then
   exit 1
 fi
 
-APP="$OUT/Agent Whisper.app"
+APP="$OUT/GhostPlex.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/whisper"
-chmod 755 "$APP/Contents/MacOS/whisper"
+cp "$BIN" "$APP/Contents/MacOS/ghostplex"
+chmod 755 "$APP/Contents/MacOS/ghostplex"
 cp "$ROOT/packaging/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 sed "s/__VERSION__/${VERSION}/g" "$ROOT/packaging/Info.plist" > "$APP/Contents/Info.plist"
 echo "wrote $APP"

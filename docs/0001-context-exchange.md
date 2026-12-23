@@ -1,6 +1,8 @@
-# RFC 0001: A shared thread for independent agents
+# RFC 0001: Shared Agent Context (SAC)
 
 **Draft · local reference implementation · open for discussion**
+
+Shared Agent Context (SAC) defines how independent agents exchange attributed contributions. **GhostPlex** is the local reference implementation. Its `ghostplex_*` names describe the MCP interface, not a requirement to use one particular runtime, store or client.
 
 ## Decision to test
 
@@ -10,7 +12,7 @@ The unit of continuity is a **thread**, not a provider session, a vector search 
 
 ## What we borrow from GhostVault
 
-| Starting point | Agent Whisper choice |
+| Starting point | GhostPlex choice |
 | --- | --- |
 | GhostVault's MCP bridge binds one tenant at startup. | Bind a connection to one space. A tool call cannot choose another space or supply the author of a write. |
 | A vault search hit needs its collection and path to be useful. | Within a space, every hit identifies a thread and revision. A client combining spaces must also preserve the originating connection. |
@@ -26,7 +28,7 @@ A **space** is the sharing boundary. A **thread** is a named sequence in that sp
 
 Thread and agent labels match `^[a-z0-9][a-z0-9._-]{0,63}$`. Revisions start at 1 per thread. The server supplies the revision, configured author label, and UTC timestamp. Order by revision, never by the wall clock. The examples below show MCP tool arguments and structured results, not transport envelopes.
 
-### 1. Publish a contribution — `whisper_publish`
+### 1. Publish a contribution — `ghostplex_publish`
 
 ```json
 {
@@ -55,7 +57,7 @@ Thread and agent labels match `^[a-z0-9][a-z0-9._-]{0,63}$`. Revisions start at 
 - `base` is the last revision the writer has considered, or `0` for a new thread. Append only if it matches the current head. Never replace an existing entry. Correct a mistake with a new entry that cites the original.
 - Retrying the same author, thread, base, kind, text, recipient, handoff revision and status returns the original entry, even after later writes. A different write against a stale or future base returns a tool error prefixed `revision_conflict`. Resume, reconcile, and only then submit a new contribution. Never just increment `base` and retry.
 
-### 2. Discover shared work — `whisper_find`
+### 2. Discover shared work — `ghostplex_find`
 
 ```json
 {"agent":"claude","to":"codex","query":"CSV"}
@@ -63,7 +65,7 @@ Thread and agent labels match `^[a-z0-9][a-z0-9._-]{0,63}$`. Revisions start at 
 
 Returns `{"entries":[...]}` with at most five full entries, newest append first across the space. All filters are optional and combined with AND. `agent` and `to` match labels exactly. `query` matches a literal substring of thread or text (ASCII case-insensitive, up to 256 UTF-8 bytes, no NUL). `{}` browses recent activity. This is a discovery aid, not a complete inbox. A hit can be stale; resume its thread before acting.
 
-### 3. Continue a thread — `whisper_resume`
+### 3. Continue a thread — `ghostplex_resume`
 
 ```json
 {"thread":"export","after":1}
@@ -89,7 +91,7 @@ Omit `after` for the latest five entries in chronological order. Pass `after: 0`
 
 **Advance to the last entry actually read, not to `head`.** For example, if `after: 2` returns revisions 3–7 and `head: 10`, the next request uses `after: 7`. Stop when caught up. Each client owns its cursor; reading in one client never marks anything read for another.
 
-### 4. Track a targeted handoff — `whisper_handoffs`
+### 4. Track a targeted handoff — `ghostplex_handoffs`
 
 ```json
 {"thread":"export","to":"codex","status":"pending"}
@@ -104,9 +106,9 @@ Omit `after` for the latest five entries in chronological order. Pass `after: 0`
 }
 ```
 
-All readers can list targeted handoffs in one required thread. Optional exact `to` and `status` filters combine with AND. Results contain up to five records in descending **original** revision order, without text. If `next_before` is present, send it as `before` for the next page (exclusive; omit or use zero to start). Each page reflects the current state, not a reserved queue. `updated_rev` is the latest acknowledgement revision or the original revision if pending. To read the original use `whisper_resume` with `after` one less than `handoff_rev`, then catch up to the head. Do not use `updated_rev` as the thread head.
+All readers can list targeted handoffs in one required thread. Optional exact `to` and `status` filters combine with AND. Results contain up to five records in descending **original** revision order, without text. If `next_before` is present, send it as `before` for the next page (exclusive; omit or use zero to start). Each page reflects the current state, not a reserved queue. `updated_rev` is the latest acknowledgement revision or the original revision if pending. To read the original use `ghostplex_resume` with `after` one less than `handoff_rev`, then catch up to the head. Do not use `updated_rev` as the thread head.
 
-For example, the message at r2 above leaves r1 pending. With user approval, the connection labelled `codex` can append this acknowledgement via `whisper_publish` or draft it via `whisper_propose`:
+For example, the message at r2 above leaves r1 pending. With user approval, the connection labelled `codex` can append this acknowledgement via `ghostplex_publish` or draft it via `ghostplex_propose`:
 
 ```json
 {
@@ -119,7 +121,7 @@ Only the original recipient label can acknowledge a targeted handoff in the same
 
 The server checks the transition and thread base together on append. A published update is a new immutable revision; status is derived from those revisions alone. Broadcast handoffs have no state. No read, hook, draft, ordinary reply or elapsed time changes status. Acknowledgements do not authenticate the agent, confirm receipt by a particular session, authorize action or prove completion.
 
-### 5. Check work and results — `whisper_queue`
+### 5. Check work and results — `ghostplex_queue`
 
 For a connection labelled `codex`, after `claude` has completed a request from `codex`:
 
@@ -136,11 +138,11 @@ For a connection labelled `codex`, after `claude` has completed a request from `
 ```
 
 - The server fixes the queue label at startup. `{}` includes both lanes across the space. `incoming` contains pending and accepted handoffs **to** that label. `results` contains completed and declined handoffs **from** that label. Each item retains the original author (`agent`) and recipient (`to`); the recipient authored the linked report. All targeted handoffs qualify, regardless of how they were created.
-- The queue returns metadata, not briefs, draft state or desktop review marks. Read the original with `whisper_resume` at `after = handoff_rev - 1`, or the report at `after = updated_rev - 1`. Catch up to the thread head before proposing a change.
+- The queue returns metadata, not briefs, draft state or desktop review marks. Read the original with `ghostplex_resume` at `after = handoff_rev - 1`, or the report at `after = updated_rev - 1`. Catch up to the thread head before proposing a change.
 - The nonnegative `cursor` orders the latest published change for each handoff across threads. It is **not** a thread revision. Pages have at most five items. Default order is newest first. When `more` is true pass the last cursor as `before` (exclusive) for older items. Alternatively, `after` returns newer items oldest first; start with `after: 0` and page with the last cursor as `after`. Keep the lane fixed. Don't combine the two directions.
 - This is a current view, not event history. An acknowledgement can move a handoff between pages or lanes; refresh from the newest page to reconcile. A read does not consume, reserve or acknowledge anything. The queue is a convenience, not an access boundary.
 
-### Local extension — `whisper_delegate`
+### Local extension — `ghostplex_delegate`
 
 ```json
 {
@@ -151,13 +153,13 @@ For a connection labelled `codex`, after `claude` has completed a request from `
 }
 ```
 
-Review-only and writer connections can **draft** a `handoff` to one different valid label. There is no provider registry or online check. The three required nonblank fields become one editable text body with the headings `Objective: `, `Constraints: ` and `Evidence requested: ` on separate lines, subject to the usual 4,096-byte combined limit. These headings are for people, not machine-enforced policy. The return value and review rules are the same as `whisper_propose`. Even a writer cannot publish via this tool. A writer still has the independent `whisper_publish` operation; use review-only to require review for all MCP writes.
+Review-only and writer connections can **draft** a `handoff` to one different valid label. There is no provider registry or online check. The three required nonblank fields become one editable text body with the headings `Objective: `, `Constraints: ` and `Evidence requested: ` on separate lines, subject to the usual 4,096-byte combined limit. These headings are for people, not machine-enforced policy. The return value and review rules are the same as `ghostplex_propose`. Even a writer cannot publish via this tool. A writer still has the independent `ghostplex_publish` operation; use review-only to require review for all MCP writes.
 
 Publishing shares the reviewed text. It does **not** authorize execution. The recipient must get permission directly from its user. Return evidence via an `ack` linked to the original handoff, not another delegation. For parallel work, use distinct threads or wait for each approval and resume before drafting against the same thread.
 
-### Local extension — `whisper_propose`
+### Local extension — `ghostplex_propose`
 
-This accepts the same arguments as `whisper_publish` but saves a local draft, not an entry. The result contains a `draft_id` and a `review` notice. Proposals do not reserve revisions, appear in MCP reads, or advance a cursor. Each successful request creates a separate draft; check `whisper review` before retrying. The local reviewer sees the destination, author label, retention and quoted payload. Approval atomically removes that exact draft and appends the reviewed text only if the original base is still current. A stale draft must be reconciled, not silently rebased. The new entry carries the proposing label; it is not proof of authorship or approval. No MCP tool approves drafts. See [review modes](setup.md#review-a-checkpoint).
+This accepts the same arguments as `ghostplex_publish` but saves a local draft, not an entry. The result contains a `draft_id` and a `review` notice. Proposals do not reserve revisions, appear in MCP reads, or advance a cursor. Each successful request creates a separate draft; check `ghostplex review` before retrying. The local reviewer sees the destination, author label, retention and quoted payload. Approval atomically removes that exact draft and appends the reviewed text only if the original base is still current. A stale draft must be reconciled, not silently rebased. The new entry carries the proposing label; it is not proof of authorship or approval. No MCP tool approves drafts. See [review modes](setup.md#review-a-checkpoint).
 
 ## How to stop asking for handoffs every time
 
