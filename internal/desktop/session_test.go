@@ -357,13 +357,25 @@ func TestDesktopInboxActions(t *testing.T) {
 		return reply.Data
 	}
 	const inbox = `{"Action":"snapshot","InboxFilter":"results"}`
+	const board = `{"Action":"snapshot","Board":{"Thread":"export","To":"claude"}}`
 	for range 2 {
 		v := call(inbox)
 		if v.Inbox.New != 2 || v.Inbox.Results != 1 || v.Inbox.Items[0].Report != "no access" || v.Pending != 1 || v.Thread != "main" {
 			t.Fatal(v)
 		}
+		v = call(board)
+		if v.Thread != "main" || v.Board == nil || v.Board.Results.Total != 1 || v.Board.Results.Cards[0].Thread != "export" ||
+			v.Board.Results.Cards[0].Report != "no access" || v.Agents[0].Thread != "main" || v.Pending != 1 || v.Inbox.New != 2 {
+			t.Fatal(v)
+		}
 	}
 	call(`{"Action":"reviewResult","Thread":"export","HandoffRev":1,"ReplyRev":2}`)
+	if v := call(board); v.Board.Results.Total != 0 || v.Inbox.New != 2 {
+		t.Fatal(v)
+	}
+	if v := call(`{"Action":"snapshot","Board":{"IncludeReviewed":true}}`); v.Inbox.Results != 0 || !v.Board.Results.Cards[0].Reviewed {
+		t.Fatal(v)
+	}
 	if v := call(inbox); v.Inbox.New != 2 || v.Inbox.Results != 0 || len(v.Inbox.Items) != 0 {
 		t.Fatal(v)
 	}
@@ -374,5 +386,61 @@ func TestDesktopInboxActions(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.project.Space, "follow.sqlite")); !os.IsNotExist(err) {
 		t.Fatal("opened a Follow cursor", err)
+	}
+}
+
+func TestStructuredAssignmentFromBoard(t *testing.T) {
+	s, claude := fixture(t)
+	ctx := t.Context()
+	for name, access := range map[string]project.Access{"claude": project.ReviewOnly, "cursor": project.Reader} {
+		if _, err := s.project.Connect(name, access, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const raw = `{"Action":"assign","Thread":"new-task","Base":0,"To":"claude","Objective":"Check export","Constraints":"Read only","Evidence":"Cite lines"}`
+	for _, bad := range []string{
+		strings.Replace(raw, "claude", "cursor", 1), strings.Replace(raw, "new-task", "New task", 1),
+		strings.Replace(raw, "Read only", " ", 1), strings.Replace(raw, "Cite lines", strings.Repeat("界", 1360), 1),
+		strings.Replace(raw, `"Base":0`, `"Base":0,"Text":"other"`, 1),
+	} {
+		if reply := s.respond(bad); strings.Contains(reply, `"Error":""`) {
+			t.Fatal(reply)
+		}
+	}
+	if n, err := claude.DraftCount(ctx); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+	var reply struct {
+		Data  whisper.Proposal
+		Error string
+	}
+	if err := json.Unmarshal([]byte(s.respond(raw)), &reply); err != nil || reply.Error != "" || reply.Data.ID == 0 {
+		t.Fatal(reply, err)
+	}
+	if snapshot := s.respond(`{"Action":"snapshot","Board":{}}`); strings.Contains(snapshot, "Check export") || !strings.Contains(snapshot, `"Pending":1`) {
+		t.Fatal(snapshot)
+	}
+	if q, err := claude.Queue(ctx, whisper.QueueQuery{}); err != nil || len(q.Items) != 0 {
+		t.Fatal(q, err)
+	}
+	d, err := s.inspect(ctx, reply.Data.ID)
+	if err != nil || d.Draft.Agent != "user" || d.Draft.To != "claude" || d.Draft.Text != "Objective: Check export\nConstraints: Read only\nEvidence requested: Cite lines" {
+		t.Fatal(d, err)
+	}
+	edit := "Reviewed version"
+	result, err := s.handle(ctx, request{Action: "preview", Token: d.Token, Text: &edit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := result.(review)
+	if _, err := s.handle(ctx, request{Action: "publish", Token: preview.Token, Code: preview.Code}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.snapshot(ctx, request{Thread: "new-task", DesktopPage: whisper.DesktopPage{Board: &whisper.BoardQuery{}, HandoffRev: 1}})
+	if err != nil || v.Pending != 0 || v.Board.Workloads["claude"].Pending != 1 || len(v.Entries) != 1 || v.Entries[0].Text != edit {
+		t.Fatal(v, err)
+	}
+	if conflict := s.respond(raw); !strings.Contains(conflict, "revision_conflict:") {
+		t.Fatal(conflict)
 	}
 }

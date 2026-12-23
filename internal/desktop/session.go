@@ -26,11 +26,12 @@ type session struct {
 type request struct {
 	Action, Thread, To string
 	whisper.DesktopPage
-	ID, Base    int64
-	Through     map[string]int64
-	ReplyRev    int64
-	Token, Code string
-	Text        *string // omitted means keep original, including CRLF
+	ID, Base                         int64
+	Through                          map[string]int64
+	ReplyRev                         int64
+	Token, Code                      string
+	Text                             *string // omitted means keep original, including CRLF
+	Objective, Constraints, Evidence string  // structured assignment instead of Text
 }
 
 type review struct {
@@ -75,6 +76,13 @@ func (s *session) snapshot(ctx context.Context, r request) (view, error) {
 		case a.Automatic:
 			item.Access += " · auto-publish on"
 		}
+		if !a.Unavailable && !a.HookMissing && a.Pickup {
+			if a.PickupBlocked {
+				item.Access += " · pickup blocked"
+			} else {
+				item.Access += " · pickup on"
+			}
+		}
 		v.Agents = append(v.Agents, item)
 	}
 	return v, nil
@@ -84,8 +92,11 @@ func (s *session) snapshot(ctx context.Context, r request) (view, error) {
 // than trusting an old picker, and never substitute a new head for the one
 // displayed when the user started writing. Propose checks it atomically.
 func (s *session) assign(ctx context.Context, r request) (whisper.Proposal, error) {
-	if r.Text == nil || !whisper.ValidLabel(r.Thread) {
-		return whisper.Proposal{}, errors.New("provide a thread and a brief")
+	if !whisper.ValidLabel(r.Thread) {
+		return whisper.Proposal{}, errors.New("provide a valid thread name")
+	}
+	if r.Text != nil && (r.Objective != "" || r.Constraints != "" || r.Evidence != "") {
+		return whisper.Proposal{}, errors.New("choose a structured assignment or a plain brief, not both")
 	}
 	v, err := s.snapshot(ctx, request{Thread: r.Thread})
 	if err != nil {
@@ -99,6 +110,12 @@ func (s *session) assign(ctx context.Context, r request) (whisper.Proposal, erro
 		return whisper.Proposal{}, err
 	}
 	defer store.Close()
+	if r.Text == nil {
+		return store.Delegate(ctx, whisper.Delegation{
+			Thread: r.Thread, Base: r.Base, To: r.To,
+			Objective: r.Objective, Constraints: r.Constraints, Evidence: r.Evidence,
+		})
+	}
 	return store.Propose(ctx, whisper.Publish{Thread: r.Thread, Base: r.Base, Kind: "handoff", To: r.To, Text: *r.Text})
 }
 

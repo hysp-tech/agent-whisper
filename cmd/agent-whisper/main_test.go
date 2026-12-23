@@ -94,11 +94,11 @@ func TestHandoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 3 {
+	if len(tools.Tools) != 4 {
 		t.Fatal(tools.Tools)
 	}
 	for _, tool := range tools.Tools {
-		if tool.Name == "whisper_publish" || tool.Name == "whisper_propose" {
+		if tool.Name == "whisper_publish" || tool.Name == "whisper_propose" || tool.Name == "whisper_delegate" {
 			t.Fatal("read-only client can write")
 		}
 	}
@@ -155,6 +155,46 @@ func TestHandoff(t *testing.T) {
 		t.Fatal(updates, done)
 	}
 
+	// Delegate in the other direction, using a review-only origin and an
+	// independent reader for the result. The MCP calls cannot approve drafts.
+	request := whisper.Delegation{Thread: "audit", To: "claude", Objective: "Check headers", Constraints: "No edits", Evidence: "Expected header"}
+	call(reviewOnly, "whisper_delegate", request, &draft)
+	var queue whisper.QueuePage
+	call(claude, "whisper_queue", whisper.QueueQuery{Lane: "incoming"}, &queue)
+	if len(queue.Items) != 0 || draft.ID == 0 {
+		t.Fatal(queue, draft)
+	}
+	drafts, err = s.Drafts(ctx, draft.ID)
+	if err != nil || len(drafts) != 1 || drafts[0].To != "claude" || drafts[0].Agent != "codex" {
+		t.Fatal(drafts, err)
+	}
+	edited := drafts[0].Text + " and sample output"
+	if _, err := s.Resolve(ctx, drafts[0], &edited); err != nil {
+		t.Fatal(err)
+	}
+	call(claude, "whisper_queue", whisper.QueueQuery{Lane: "incoming"}, &queue)
+	if queue.Agent != "claude" || len(queue.Items) != 1 || queue.Items[0].Thread != "audit" || queue.Items[0].Rev != 1 || queue.Items[0].Agent != "codex" {
+		t.Fatal(queue)
+	}
+	call(claude, "whisper_resume", whisper.Resume{Thread: "audit"}, &page)
+	if len(page.Entries) != 1 || page.Entries[0].Text != edited {
+		t.Fatal(page)
+	}
+	ack = whisper.Publish{Thread: "audit", Base: 1, Kind: "ack", HandoffRev: 1, Status: "accepted", Text: "Available for review"}
+	call(claude, "whisper_publish", ack, &done)
+	ack.Base, ack.Status, ack.Text = 2, "completed", "Header: name,id"
+	call(claude, "whisper_publish", ack, &done)
+	reader := connect("codex", "-read-only")
+	call(reader, "whisper_queue", whisper.QueueQuery{}, &queue)
+	if len(queue.Items) != 1 || queue.Items[0].Lane != "results" || queue.Items[0].Status != "completed" || queue.Items[0].UpdatedRev != 3 {
+		t.Fatal(queue)
+	}
+	after := queue.Items[0].UpdatedRev - 1
+	var resultPage whisper.Page
+	call(reader, "whisper_resume", whisper.Resume{Thread: queue.Items[0].Thread, After: &after}, &resultPage)
+	if len(resultPage.Entries) != 1 || resultPage.Entries[0] != done {
+		t.Fatal(resultPage)
+	}
 }
 
 // Each event launches a new process, just like a command hook. The two
@@ -257,7 +297,7 @@ func TestReviewOnlyMCP(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 4 {
+	if err != nil || len(tools.Tools) != 6 {
 		t.Fatal(tools, err)
 	}
 	for _, tool := range tools.Tools {

@@ -64,7 +64,7 @@ func main() {
 				log.Fatal(err)
 			}
 			cfg.Thread = binding.ThreadFor(cfg.Agent)
-			cfg.Checkpoints = binding.CanPublish(cfg.Space, cfg.Agent)
+			cfg.Checkpoints, cfg.Pickup = binding.HookPermissions(cfg.Space, cfg.Agent)
 			if cfg.Thread == "" {
 				fmt.Println("{}")
 				return

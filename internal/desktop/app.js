@@ -32,10 +32,10 @@ async function call(Action, args = {}) {
 
 let state, thread = '', target = 0, exchange = 0, sequence = 0, polling = false;
 let historyPages = [0], handoffPages = [0];
-let inInbox = false, filter = 'new', inboxPages = [0];
+let page = 'thread', filter = 'new', inboxPages = [0];
 function showInbox(next = filter) {
-  if (next !== filter || inInbox) inboxPages = [0];
-  inInbox = true;
+  if (next !== filter || page === 'inbox') inboxPages = [0];
+  page = 'inbox';
   filter = next;
   exchange = target = 0;
   refresh(true);
@@ -43,7 +43,7 @@ function showInbox(next = filter) {
 $('inbox').onclick = () => showInbox();
 $('reviewResults').onclick = () => { inboxPages = [0]; showInbox('results'); };
 function navigate(name, rev = 0) {
-  inInbox = false;
+  page = 'thread';
   thread = name;
   target = rev;
   exchange = 0;
@@ -54,15 +54,14 @@ function navigate(name, rev = 0) {
   refresh(true);
 }
 function showHandoff(name, rev) {
-  inInbox = false;
+  if (page !== 'board') page = 'thread';
   if (thread !== name) handoffPages = [0];
   thread = name;
   exchange = rev;
   target = 0;
   refresh(true);
 }
-function pager(id, stack, older, selected, newer = true) {
-  const change = () => { if (selected) thread = selected; target = 0; refresh(id === 'history'); };
+function pager(id, stack, older, change, newer = true) {
   const controls = [];
   if (newer && stack.length > 1) controls.push(button('← Newer', () => { stack.pop(); change(); }));
   if (older) controls.push(button('Older →', () => { stack.push(older); change(); }));
@@ -75,7 +74,7 @@ async function mark(action, args, message) {
   busy = true;
   try {
     await call(action,args);
-    if (action === 'seen' && inInbox) inboxPages = [0];
+    if (action === 'seen' && page === 'inbox') inboxPages = [0];
     notify(message);
     await refresh();
   } catch (e) { notify(e.message); }
@@ -117,14 +116,141 @@ function renderInbox(v) {
   }));
   if (!box.Items?.length) $('entries').append(empty(inboxPages.length > 1 ? 'No older items. Choose Newer to go back.' :
     {new:'All caught up.',waiting:'No handoffs waiting for a response or result.',results:'No results awaiting review.'}[box.Filter]));
-  pager('history',inboxPages,box.NextBefore);
+  pager('history',inboxPages,box.NextBefore,() => refresh(true));
+}
+
+const lanes = [
+  ['Pending','Awaiting a decision','No pending handoffs.'],
+  ['Accepted','Awaiting a result','No accepted handoffs.'],
+  ['Results','Completed or declined','No results to review.']
+];
+const boardPages = {};
+for (const [key,description] of lanes) {
+  boardPages[key] = [0];
+  const lane = el('div','lane'), title = el('div','row'), count = el('span','end badge');
+  lane.id = key;
+  lane.setAttribute('role','region');
+  lane.setAttribute('aria-label',key);
+  count.id = key + 'Count';
+  title.append(el('strong','',key),count);
+  const cards = el('div','scroll cards'), pages = el('div','row pager');
+  cards.id = key + 'Cards';
+  pages.id = key + 'Pages';
+  lane.append(title,el('small','',description),cards,pages);
+  $('lanes').append(lane);
+}
+function showBoard(reset = false) {
+  page = 'board';
+  exchange = target = 0;
+  if (reset) for (const [key] of lanes) {
+    boardPages[key] = [0];
+    $(key+'Cards').scrollTop = 0;
+  }
+  refresh(true);
+}
+$('board').onclick = () => showBoard(page === 'board');
+for (const id of ['boardAgent','boardThread','includeReviewed']) $(id).onchange = () => showBoard(true);
+$('resetBoard').onclick = () => {
+  $('boardAgent').value = $('boardThread').value = '';
+  $('includeReviewed').checked = false;
+  showBoard(true);
+};
+function boardQuery() {
+  const q = {To:$('boardAgent').value, Thread:$('boardThread').value, IncludeReviewed:$('includeReviewed').checked};
+  for (const [key] of lanes) q[key+'Before'] = boardPages[key].at(-1);
+  return q;
+}
+function boardOptions(id, label, names, prefix = '') {
+  const select = $(id), selected = select.value;
+  // Keep the filter even when a draft-only thread or configured client disappears.
+  if (selected && !names.includes(selected)) names.push(selected);
+  select.replaceChildren(new Option(label,''),...names.map(n => new Option(prefix+n,n)));
+  select.value = selected;
+}
+function replies(v, thread, rev) {
+  return (v.Drafts || []).filter(d => d.Kind === 'ack' && d.Thread === thread && d.HandoffRev === rev);
+}
+function boardCard(v, c) {
+  const card = button(null, () => showHandoff(c.Thread,c.Rev),'work');
+  card.id = `work-${c.Thread}-${c.Rev}`;
+  if (v.Thread === c.Thread && v.HandoffRev === c.Rev) card.setAttribute('aria-current','true');
+  const owner = el('div','row'), where = el('div','row location');
+  owner.append(avatar(c.To),el('strong','',c.To));
+  if (c.Status === 'completed' || c.Status === 'declined') owner.append(el('span','tag end '+c.Status,c.Status));
+  where.append(el('span','channel','#'+c.Thread),el('span','rev','r'+c.Rev));
+  card.append(owner,where,el('div','excerpt',c.Excerpt));
+  if (c.Report) card.append(el('small','excerpt',`r${c.UpdatedRev} · ${c.Report}`));
+  const drafts = replies(v,c.Thread,c.Rev);
+  if (drafts.length) card.append(el('div','fresh',`${drafts.length} response draft${drafts.length === 1 ? '' : 's'}` +
+    (drafts.every(d => d.Base !== d.Head) ? ' · stale' : ' to review')));
+  if (c.Reviewed) card.append(el('small','','✓ Reviewed locally'));
+  card.append(el('small','updated',`From ${c.Agent} · Updated ${stamp(c.Created)}`));
+  return card;
+}
+function renderWorkloads(v) {
+  const roster = $('roster'), selected = $('boardAgent').value;
+  const left = roster.scrollLeft;
+  $('workloads').hidden = !v.Agents?.length;
+  roster.replaceChildren(...(v.Agents || []).map(a => {
+    const load = v.Board.Workloads[a.Name] || {Pending:0,Accepted:0,Results:0};
+    const group = el('div','workload row');
+    const pick = button(null, () => {
+      $('boardAgent').value = selected === a.Name ? '' : a.Name;
+      showBoard(true);
+    });
+    pick.id = 'agent-' + a.Name;
+    pick.title = `Filter by ${a.Name} · ${a.Access}`;
+    pick.setAttribute('aria-pressed',selected === a.Name);
+    const name = el('div','row');
+    name.append(avatar(a.Name),el('strong','',a.Name));
+    name.append(el('small','access',a.Access.replace(/^MCP /,'')));
+    const counts = el('div','counts');
+    for (const [key,label] of [['Pending','Pending'],['Accepted','Accepted'],['Results','Review']]) {
+      const count = el('span',load[key] ? 'active' : '');
+      count.append(el('strong','',load[key]), document.createTextNode(label));
+      counts.append(count);
+    }
+    pick.append(name,counts);
+    group.append(pick);
+    if (a.CanAssign) {
+      const add = button('+', () => compose({to:a.Name}),'add');
+      add.title = `Assign work to ${a.Name}`;
+      add.setAttribute('aria-label',add.title);
+      add.id = 'agent-add-' + a.Name;
+      group.append(add);
+    }
+    return group;
+  }));
+  roster.scrollLeft = left;
+}
+function renderBoard(v) {
+  const focus = document.activeElement?.id;
+  const names = new Set(v.Board.Recipients);
+  for (const a of v.Agents || []) names.add(a.Name);
+  boardOptions('boardAgent','All agents',[...names].sort());
+  boardOptions('boardThread','All threads',v.Threads.map(t => t.Name),'#');
+  renderWorkloads(v);
+  for (const [key,,none] of lanes) {
+    const lane = v.Board[key], stack = boardPages[key], list = $(key+'Cards');
+    $(key+'Count').textContent = lane.Total;
+    const top = list.scrollTop;
+    list.replaceChildren(...(lane.Cards || []).map(c => boardCard(v,c)));
+    if (!lane.Cards?.length) list.append(empty(stack.length > 1 ? 'No older cards. Choose Newer.' : none));
+    list.scrollTop = top;
+    pager(key+'Pages',stack,lane.NextBefore,() => { list.scrollTop = 0; refresh(true); });
+  }
+  if (focus?.startsWith('work-') || focus?.startsWith('agent-')) $(focus)?.focus({preventScroll:true});
+  let hint = 'Open a card to review the exchange. Only published acknowledgements move work between columns.';
+  if (!v.Board.Recipients?.length) hint = 'Choose Assign work to draft your first handoff. Cards appear after publication.';
+  else if (lanes.every(([key]) => !v.Board[key].Total)) hint = 'No matching handoffs. Reset the filters or include reviewed results.';
+  $('boardHint').textContent = $('assign').disabled ? $('setup').textContent : hint;
 }
 
 // Build a pointer from protocol fields only. Never turn the brief itself or
 // other agent-authored text into instructions to paste in another client.
 function responsePanel(v, status) {
   const panel = $('response'), brief = v.Entries[0];
-  const drafts = (v.Drafts || []).filter(d => d.Thread === v.Thread && d.Kind === 'ack' && d.HandoffRev === brief.rev);
+  const drafts = replies(v,v.Thread,brief.rev);
   if (drafts.length) {
     panel.append(el('h2','','Responses awaiting review'));
     for (const d of drafts) {
@@ -141,6 +267,11 @@ function responsePanel(v, status) {
     else panel.append(button('Mark result reviewed', () => mark('reviewResult',
       {Thread:v.Thread,HandoffRev:brief.rev,ReplyRev:reply.rev},'Reviewed locally. Nothing published.')),
       el('small','','Removes this report from Results only. No reply is sent.'));
+    if (v.Agents?.some(a => a.CanAssign)) {
+      // Reference immutable revisions only, never copy a report into instructions.
+      panel.append(button('Assign follow-up', () => compose({thread:v.Thread,
+        reference:`See #${v.Thread} r${reply.rev} (response to handoff r${brief.rev}).`})));
+    }
     return;
   }
   if (!v.Agents?.some(a => a.Name === brief.to && a.CanAssign)) {
@@ -162,11 +293,17 @@ function responsePanel(v, status) {
 }
 
 function render(v) {
-  const inbox = !!v.Inbox.Filter;
+  const inbox = !!v.Inbox.Filter, board = !!v.Board;
   document.body.classList.toggle('inbox',inbox);
-  $('inbox').disabled = false;
-  if (inbox) $('inbox').setAttribute('aria-current','page');
-  else $('inbox').removeAttribute('aria-current');
+  document.body.classList.toggle('board',board);
+  document.body.classList.toggle('inspecting',board && !!v.HandoffRev);
+  for (const id of ['inbox','board']) {
+    $(id).disabled = false;
+    if (page === id) $(id).setAttribute('aria-current','page');
+    else $(id).removeAttribute('aria-current');
+  }
+  $('boardView').hidden = !board;
+  $('feed').hidden = board && !v.HandoffRev;
   $('unseen').textContent = v.Inbox.New;
   $('unseen').hidden = !v.Inbox.New;
   $('inbox').title = `${v.Inbox.New} new posts · ${v.Inbox.Waiting} waiting · ${v.Inbox.Results} results to review`;
@@ -177,11 +314,12 @@ function render(v) {
   $('markAll').hidden = true;
   $('name').textContent = literal(v.Project);
   $('project').title = literal(v.Root);
-  $('title').textContent = inbox ? 'Inbox' : '# ' + literal(v.Thread);
-  $('head').textContent = inbox ? 'All threads' : 'r' + v.Head;
+  $('title').textContent = board ? 'Workspace board' : inbox ? 'Inbox' : '# ' + literal(v.Thread);
+  $('head').textContent = board ? '' : inbox ? 'All threads' : 'r' + v.Head;
+  $('head').hidden = board;
   $('assign').disabled = !v.Agents?.some(a => a.CanAssign);
   $('setup').hidden = !$('assign').disabled;
-  $('assign').title = $('assign').disabled ? $('setup').textContent : 'Draft a handoff on this thread';
+  $('assign').title = $('assign').disabled ? $('setup').textContent : 'Draft a targeted handoff';
   $('threads').replaceChildren(...v.Threads.map(t => {
     const b = button(null, () => navigate(t.Name), 'row');
     b.append(el('span','hash','#'), el('span','',t.Name), el('span','rev end','r'+t.Head));
@@ -189,7 +327,7 @@ function render(v) {
       b.classList.add('unread');
       b.title = `${t.Head-t.Seen} new posts`;
     }
-    if (!inbox && v.Thread === t.Name) b.setAttribute('aria-current','page');
+    if (!inbox && !board && v.Thread === t.Name) b.setAttribute('aria-current','page');
     return b;
   }));
   $('count').textContent = v.Pending;
@@ -203,13 +341,22 @@ function render(v) {
   if (!v.Pending) $('queue').append(empty('No drafts to review.'));
 
   $('response').replaceChildren();
+  if (board) {
+    renderBoard(v);
+    if (!v.HandoffRev) return;
+  }
   if (inbox) return renderInbox(v);
   const entries = (v.Entries || []).slice();
   const seen = v.Threads.find(t => t.Name === v.Thread).Seen;
   if (v.HandoffRev) {
     const status = entries[entries.length-1].status || 'pending';
-    $('caption').replaceChildren(button('← Thread', () => navigate(v.Thread), 'link'),
-      el('h2','end',`Handoff r${v.HandoffRev}`),el('span','tag '+status,status));
+    const back = board ? button('← Board', () => showBoard(),'link') : button('← Thread', () => navigate(v.Thread),'link');
+    $('caption').replaceChildren(back,el('h2','end',`Handoff r${v.HandoffRev}`),el('span','tag '+status,status));
+    if (board) {
+      back.id = 'closeInspector';
+      $('caption').append(el('strong','channel','#' + v.Thread));
+      if (!$(`work-${v.Thread}-${v.HandoffRev}`)) $('caption').append(el('small','','Outside the current board page'));
+    }
     $('history').replaceChildren();
     responsePanel(v,status);
   } else {
@@ -219,7 +366,7 @@ function render(v) {
     const through = entries[0]?.rev;
     if (through > seen) $('caption').append(button(`Mark seen through r${through}`, () =>
       mark('seen',{Through:{[v.Thread]:through}},`Marked #${v.Thread} seen through r${through}.`),'link'));
-    pager('history',historyPages,oldest > 1 ? oldest : 0,v.Thread,through < v.Head);
+    pager('history',historyPages,oldest > 1 ? oldest : 0,() => { thread = v.Thread; target = 0; refresh(true); },through < v.Head);
   }
   $('entries').replaceChildren(...entries.map(e => {
     const card = el('article', e.rev === target ? 'highlight' : '');
@@ -242,6 +389,7 @@ function render(v) {
     return card;
   }));
   if (!entries.length) $('entries').append(empty('No shared entries yet. Assign work or ask an agent to propose a checkpoint on this thread.'));
+  if (board) return;
 
   $('agents').replaceChildren(...(v.Agents || []).map(a => {
     const row = el('div','agent row'), details = el('div'), post = v.LastPublished[a.Name];
@@ -264,17 +412,18 @@ function render(v) {
     return b;
   }));
   if (!v.Tracking.handoffs.length) $('handoffs').append(empty('No targeted handoffs on this thread.'));
-  pager('pages',handoffPages,v.Tracking.next_before,v.Thread);
+  pager('pages',handoffPages,v.Tracking.next_before,() => { thread = v.Thread; target = 0; refresh(); });
 }
 async function refresh(reset = false) {
   const id = ++sequence;
   polling = true;
   try {
-    const v = await call('snapshot', {Thread:thread, HandoffRev:exchange, Before:historyPages[historyPages.length-1], HandoffsBefore:handoffPages[handoffPages.length-1],
-      InboxFilter:inInbox ? filter : '', InboxBefore:inInbox ? inboxPages[inboxPages.length-1] : 0});
+    const params = page === 'board' ? {Board:boardQuery(),HandoffRev:exchange} : page === 'inbox' ? {InboxFilter:filter,InboxBefore:inboxPages.at(-1)} :
+      {HandoffRev:exchange,Before:historyPages.at(-1),HandoffsBefore:handoffPages.at(-1)};
+    const v = await call('snapshot', {Thread:thread,...params});
     if (id !== sequence) return;
     if (reset || JSON.stringify(v) !== JSON.stringify(state)) {
-      const switched = state?.Inbox.Filter !== v.Inbox.Filter || (!inInbox && state?.Thread !== v.Thread);
+      const switched = state?.Inbox.Filter !== v.Inbox.Filter || (page === 'thread' && state?.Thread !== v.Thread);
       // Anchor a reader on their current entry when new posts arrive above it.
       const feed = $('feed');
       const top = feed.getBoundingClientRect().top;
@@ -282,6 +431,7 @@ async function refresh(reset = false) {
         Array.from($('entries').children).find(n => n.getBoundingClientRect().bottom > top);
       const y = anchor && anchor.getBoundingClientRect().top;
       render(v);
+      if (reset && v.Board && v.HandoffRev) $('closeInspector').focus({preventScroll:true});
       if (anchor?.id) {
         const restored = $(anchor.id);
         if (restored) feed.scrollTop += restored.getBoundingClientRect().top - y;
@@ -303,37 +453,78 @@ async function refresh(reset = false) {
 }
 
 let assignment, review, phase, busy = false, originalInput, toast;
-function updateAssignment() {
-  const text = $('brief').value, bytes = new TextEncoder().encode(text).length;
-  $('size').textContent = `${bytes} / 4096 bytes`;
-  $('save').disabled = busy || !$('recipient').value || !text.trim() || bytes > 4096;
-  for (const id of ['cancelAssign','brief','recipient']) $(id).disabled = busy;
+const briefFields = ['objective','constraints','evidence','brief'];
+function assignmentFields() {
+  const ref = assignment.reference ? '\n' + assignment.reference : '';
+  if ($('fields').hidden) return {Text:$('brief').value + ref};
+  return {Objective:$('objective').value + ref, Constraints:$('constraints').value, Evidence:$('evidence').value};
 }
-$('assign').onclick = () => {
-  if (busy || !state) return;
-  assignment = {Thread:state.Thread, Base:state.Head};
-  $('destination').textContent = `#${assignment.Thread} · r${assignment.Base}`;
-  $('recipient').replaceChildren(new Option('Choose a project agent…',''),
-    ...state.Agents.filter(a => a.CanAssign).map(a => new Option(`${a.Name} · ${a.Access}`,a.Name)));
-  $('composeWarning').hidden = true;
+function updateAssignment() {
+  const existing = $('assignThread').value, slug = $('slug').value;
+  const duplicate = assignment.heads.has(slug);
+  const valid = /^[a-z0-9][a-z0-9._-]{0,63}$/.test(slug) && !duplicate;
+  $('newThread').hidden = !!existing;
+  $('slugHint').textContent = duplicate ? 'Already listed. Choose this thread above or use another name.' :
+    'Start with a lowercase letter or digit. Use a–z, 0–9, dot, dash or underscore, up to 64 characters.';
+  $('slug').setAttribute('aria-invalid',!!slug && !valid);
+  $('destination').textContent = existing ? `#${existing} · r${assignment.heads.get(existing)}` : 'New thread · r0';
+  const f = assignmentFields();
+  const text = f.Text ?? `Objective: ${f.Objective}\nConstraints: ${f.Constraints}\nEvidence requested: ${f.Evidence}`;
+  const bytes = new TextEncoder().encode(text).length;
+  $('size').textContent = `${bytes} / 4096 bytes`;
+  const required = $('fields').hidden ? ['brief'] : ['objective','constraints','evidence'];
+  $('save').disabled = busy || !$('recipient').value || (!existing && !valid) ||
+    required.some(id => !$(id).value.trim()) || bytes > 4096;
+  for (const id of ['cancelAssign','recipient','assignThread','slug','structured','plain',...briefFields]) $(id).disabled = busy;
+}
+function formatBrief(structured) {
+  $('fields').hidden = !structured;
+  $('plainField').hidden = structured;
+  $('structured').setAttribute('aria-pressed',structured);
+  $('plain').setAttribute('aria-pressed',!structured);
   updateAssignment();
+}
+function compose({to,thread,reference = ''} = {}) {
+  if (busy || !state) return;
+  // Freeze selectable heads when composition starts, even if a poll is in flight.
+  const {Threads,Board,Thread,Agents} = state;
+  assignment = {heads:new Map(Threads.map(t => [t.Name,t.Head])),reference};
+  const picker = $('assignThread');
+  picker.replaceChildren(new Option('＋ New thread',''), ...Threads.map(t => new Option(`#${t.Name} · r${t.Head}`,t.Name)));
+  picker.value = thread || (Board ? $('boardThread').value : Thread);
+  $('recipient').replaceChildren(new Option('Choose an agent…',''),
+    ...Agents.filter(a => a.CanAssign).map(a => new Option(`${a.Name} · ${a.Access}`,a.Name)));
+  const preferred = to || (Board && !reference && $('boardAgent').value);
+  if (Agents.some(a => a.CanAssign && a.Name === preferred)) $('recipient').value = preferred;
+  $('reference').hidden = !reference;
+  $('reference').textContent = reference ? `Included in the brief: ${reference}` : '';
+  $('composeTitle').textContent = reference ? 'Assign follow-up' : 'Assign work';
+  $('composeWarning').hidden = true;
+  formatBrief(true);
   $('compose').showModal();
-};
+  $('compose').querySelector('.scroll').scrollTop = 0;
+}
+$('assign').onclick = () => compose();
 function closeAssignment() {
   $('compose').close();
-  $('brief').value = '';
+  for (const id of [...briefFields,'slug']) $(id).value = '';
   assignment = null;
 }
-$('brief').oninput = $('recipient').onchange = updateAssignment;
+$('structured').onclick = () => formatBrief(true);
+$('plain').onclick = () => formatBrief(false);
+for (const id of [...briefFields,'slug']) $(id).oninput = updateAssignment;
+$('assignThread').onchange = $('recipient').onchange = updateAssignment;
 $('compose').oncancel = e => { e.preventDefault(); if (!busy) closeAssignment(); };
 $('cancelAssign').onclick = closeAssignment;
 $('save').onclick = async () => {
-  if (busy || !assignment) return;
+  if (busy || !assignment || $('save').disabled) return;
   busy = true;
   updateAssignment();
   let proposal;
   try {
-    proposal = await call('assign',{...assignment,To:$('recipient').value,Text:$('brief').value});
+    const existing = $('assignThread').value;
+    proposal = await call('assign',{Thread:existing || $('slug').value, Base:existing ? assignment.heads.get(existing) : 0,
+      To:$('recipient').value,...assignmentFields()});
   } catch (e) {
     $('composeWarning').textContent = e.message.startsWith('revision_conflict:')
       ? 'The thread changed. Nothing saved. Copy your brief, cancel and check the latest entries before trying again.'

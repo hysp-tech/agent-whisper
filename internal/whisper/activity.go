@@ -12,6 +12,7 @@ import (
 // pending queue spans the whole space; the shared history is for one thread.
 type Activity struct {
 	Inbox         Inbox
+	Board         *Board `json:",omitempty"`
 	Thread        string
 	Threads       []ThreadSummary
 	Head          int64
@@ -31,12 +32,14 @@ type ThreadSummary struct {
 }
 
 // DesktopPage pins each list independently. HandoffRev selects a single
-// exchange instead of a history page, regardless of the sidebar page.
+// exchange instead of a history page, or pins it alongside the board. The
+// selected thread is independent of the board's optional thread filter.
 type DesktopPage struct {
 	Before, HandoffsBefore int64
 	HandoffRev             int64
 	InboxFilter            string // empty selects the normal thread view
 	InboxBefore            int64
+	Board                  *BoardQuery // nil unless viewing the project board
 }
 
 type Contribution struct {
@@ -82,14 +85,14 @@ func (s *Store) ReadActivity(ctx context.Context, thread string, preview bool, p
 		}
 		query.Before = page.HandoffsBefore
 		a.HandoffRev = page.HandoffRev
-		if err := tx.inbox(ctx, &a, *page, preview); err != nil {
+		if err := tx.desktop(ctx, &a, *page, preview); err != nil {
 			return Activity{}, err
 		}
 	}
 	if err := tx.draftQueue(ctx, &a, drafts); err != nil {
 		return Activity{}, err
 	}
-	if a.Inbox.Filter != "" {
+	if a.Inbox.Filter != "" || (a.Board != nil && a.HandoffRev == 0) {
 		return a, nil
 	}
 	selectEntry := `SELECT thread,rev,agent,kind,CASE WHEN ?1 THEN body ELSE '' END,recipient,created,` + tx.ackColumns() + ` FROM entries WHERE thread=?2`
@@ -124,6 +127,9 @@ func (s *Store) ReadActivity(ctx context.Context, thread string, preview bool, p
 	}
 	if a.HandoffRev != 0 && (len(a.Entries) == 0 || a.Entries[0].Rev != a.HandoffRev) {
 		return Activity{}, errors.New("targeted handoff not found on this thread")
+	}
+	if a.Board != nil {
+		return a, nil // No thread sidebar or unrelated posts in the inspector.
 	}
 	if page != nil && preview {
 		a.Briefs = make(map[int64]string)

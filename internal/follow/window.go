@@ -13,8 +13,7 @@ import (
 // returning one. Each 4096-byte entry fits even with the longest labels.
 const entryBudget = 7000
 
-func window(entries []whisper.Entry, fresh bool) []whisper.Entry {
-	remaining := entryBudget
+func window(entries []whisper.Entry, fresh bool, remaining int) []whisper.Entry {
 	for i := range entries {
 		j := i
 		if fresh {

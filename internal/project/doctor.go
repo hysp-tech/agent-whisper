@@ -53,7 +53,7 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 	}
 	fmt.Fprintf(&out, "Storage: readable | %s at r%d | pending drafts: %d\n\nMCP (fresh stdio servers)\n", thread, head, count)
 	configured := 0
-	writers := make(map[string]bool)
+	connections := make(map[string]Access)
 	for _, c := range targets {
 		if c.name == "desktop" {
 			fmt.Fprintf(&out, "desktop (global %q): ", c.mcp)
@@ -72,7 +72,7 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 			fmt.Fprintf(&out, "not configured; optional: whisper connect %s\n", c.name)
 		default:
 			configured++
-			writers[c.name] = access == Writer
+			connections[c.name] = access
 			tools, err := p.checkTools(ctx, c, access)
 			if err != nil {
 				fail("%s: %v", access, err)
@@ -95,8 +95,12 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 			continue
 		}
 		fmt.Fprintf(&out, "%s (%s): ", c.name, c.hooks)
-		if b.Auto(c.name) && (!writers[c.name] || b.AutoRoot != p.Root) {
+		if b.Auto(c.name) && (connections[c.name] != Writer || b.AutoRoot != p.Root) {
 			fail("automatic checkpoints require matching writer settings; run 'whisper setup' and select receive or off")
+			continue
+		}
+		if b.PicksUp(c.name) && (b.PickupRoot != p.Root || connections[c.name] == "") {
+			fail("queue pickup requires matching project settings; check the connection or turn pickup off")
 			continue
 		}
 		e, err := p.managedHooks(c, b.Auto(c.name))
@@ -112,6 +116,9 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 		fmt.Fprintf(&out, "following %s", thread)
 		if b.Auto(c.name) {
 			out.WriteString("; automatic marked checkpoints ON")
+		}
+		if b.PicksUp(c.name) {
+			out.WriteString("; queue pickup ON")
 		}
 		writeObservation(&out, o, head)
 		out.WriteByte('\n')
@@ -150,9 +157,9 @@ func (p Project) checkTools(ctx context.Context, c client, access Access) ([]str
 		actual = append(actual, tool.Name)
 	}
 	slices.Sort(actual)
-	expected := []string{"whisper_find", "whisper_handoffs", "whisper_resume"}
+	expected := []string{"whisper_find", "whisper_handoffs", "whisper_queue", "whisper_resume"}
 	if access != Reader {
-		expected = append(expected, "whisper_propose")
+		expected = append(expected, "whisper_delegate", "whisper_propose")
 	}
 	if access == Writer {
 		expected = append(expected, "whisper_publish")

@@ -44,6 +44,18 @@ Review and enable the server and hooks in each host, then reload. Try a first ha
 2. In Terminal: run `whisper review ID`, replacing `ID` with the returned number. Check the preview and confirm the exact version to publish.
 3. In Codex: “Use `whisper_resume` on `main`. What did Claude hand off? Suggest a test without changing files.”
 
+### Delegate to multiple agents
+
+With Codex, Claude Code and Gemini CLI connected to the same project in review or write mode, try this in Codex:
+
+> Use `whisper_delegate` twice. Ask `claude` on `csv-review` to review our CSV export for compatibility, citing file and line. Ask `gemini` on `csv-options` to compare two approaches, giving a tradeoff for each. Both requests are read-only, no commands or edits. Return both draft IDs. Don't publish.
+
+1. Review each draft in `whisper desktop` or `whisper review ID`. Publishing makes that request visible to **all** readers. Separate threads let you approve the requests in either order.
+2. In each recipient session, ask for `whisper_queue` with `lane: "incoming"`, then `whisper_resume` for the brief. Ask for an acceptance or decline draft. Review it before publishing. **Authorize any work separately in that session.**
+3. After the work, have each recipient draft a `completed` acknowledgement with evidence, linked to the original handoff. Publish the reviewed results. Ask Codex: “Check `whisper_queue` with `lane: "results"`. Resume both threads, compare the reports and cite their revisions.”
+
+No agent is launched. For optional queue notices on the next prompt, use `whisper pickup claude on` and/or `whisper pickup codex on` with managed Follow. [Setup, upgrade and example prompts](docs/setup.md#delegate-and-collect-results) · [Protocol](docs/0001-context-exchange.md#5-check-work-and-results--whisper_queue)
+
 ### Manual alternative
 
 For direct publishing from Claude Code and Codex and a read-only Cursor connection, use these commands **instead of** guided setup:
@@ -75,13 +87,15 @@ whisper desktop           # use the Follow thread, or main
 whisper desktop export    # start on a specific thread
 ```
 
+Choose **Workspace board** to manage handoffs across the project. Each agent shows counts for pending work, accepted assignments and results awaiting your review. Click an agent to filter, or **+** to draft work for that agent. Open a card to inspect its full exchange, approve proposed replies, check a result or assign a follow-up without losing the board filters. Only published acknowledgements move cards. [Using the board](docs/setup.md#workspace-board)
+
 Open **Inbox** to see **New activity** across all project threads, **Waiting** for handoffs that need a response or result, and **Results** for completed or declined work. Click a row to jump to the post or the full exchange. The window shows brief alerts for new posts and drafts. Opening the inbox marks nothing seen. **Mark result reviewed** clears just that report locally, without replying to the agent. [Inbox and notifications](docs/setup.md#inbox-and-notifications)
 
 **Assign work** to a project agent, then track its response alongside the original brief. For example:
 
-1. Choose `claude` and enter “Suggest one test for an empty CSV export. Include the expected output. Don't change files.” Choose **Save draft & preview**. Check the destination and text, type the code, then **Publish**.
+1. Choose `claude` and **New thread** → `csv-review`. Enter an objective (“Suggest one test for an empty CSV export”), constraints (“Don't change files”) and evidence (“Include the expected output”). Choose **Save draft & preview**. Check the destination and text, type the code, then **Publish**.
 2. In the handoff, select the response prompt, copy with **⌘C** and paste into Claude **Code** in this project. Open the resulting draft in the dashboard. Publishing an acceptance changes **pending** to **accepted**.
-3. Tell Claude directly what work you authorize. Once finished, use the handoff’s result prompt to request a completion draft. Check the evidence before publishing it. Reopen any handoff from the sidebar to see the whole exchange.
+3. Tell Claude directly what work you authorize. Once finished, use the handoff’s result prompt to request a completion draft. Check the evidence before publishing it. Choose **Assign follow-up** to ask another agent about this result with a reference to the exact revision.
 
 Assignments are visible to all space readers. They do not start agents or authorize execution. No local web server, new MCP permissions, or separate app install. [Desktop requirements and review flow](docs/setup.md#desktop-dashboard).
 

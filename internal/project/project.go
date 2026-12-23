@@ -127,10 +127,12 @@ func executable() (string, error) {
 }
 
 type Binding struct {
-	Thread    string   `json:"thread"`
-	Agents    []string `json:"agents"`
-	Automatic []string `json:"automatic,omitempty"`
-	AutoRoot  string   `json:"auto_root,omitempty"`
+	Thread     string   `json:"thread"`
+	Agents     []string `json:"agents"`
+	Automatic  []string `json:"automatic,omitempty"`
+	AutoRoot   string   `json:"auto_root,omitempty"`
+	Pickup     []string `json:"pickup,omitempty"`
+	PickupRoot string   `json:"pickup_root,omitempty"`
 }
 
 const bindingFile = "follow.json"
@@ -154,10 +156,13 @@ func decodeBinding(data []byte) (Binding, error) {
 	if !whisper.ValidLabel(b.Thread) {
 		return Binding{}, errors.New("invalid follow thread")
 	}
-	if len(b.Agents) == 0 || (len(b.Automatic) > 0 && !filepath.IsAbs(b.AutoRoot)) {
+	if len(b.Agents) == 0 || (len(b.Automatic) > 0 && !filepath.IsAbs(b.AutoRoot)) || (len(b.Pickup) > 0 && !filepath.IsAbs(b.PickupRoot)) {
 		return Binding{}, errors.New("invalid follow binding")
 	}
-	for _, list := range [][]string{b.Agents, b.Automatic} {
+	if len(b.Automatic) > 0 && len(b.Pickup) > 0 && b.AutoRoot != b.PickupRoot {
+		return Binding{}, errors.New("mismatched follow project roots")
+	}
+	for _, list := range [][]string{b.Agents, b.Automatic, b.Pickup} {
 		for i, agent := range list {
 			if (agent != "claude" && agent != "codex") || !slices.Contains(b.Agents, agent) || slices.Contains(list[:i], agent) {
 				return Binding{}, errors.New("invalid follow agents")
@@ -169,26 +174,77 @@ func decodeBinding(data []byte) (Binding, error) {
 
 // Check on both prompt and Stop. Narrowing or removing the MCP entry must
 // also prevent a previously enabled hook from publishing a pending marker.
-func (b Binding) CanPublish(space, agent string) bool {
-	if !b.Auto(agent) {
-		return false
+func (b Binding) HookPermissions(space, agent string) (checkpoints, pickup bool) {
+	if !b.Auto(agent) && !b.PicksUp(agent) {
+		return false, false
 	}
 	bin, err := executable()
 	if err != nil {
-		return false
+		return false, false
 	}
-	p := Project{Root: b.AutoRoot, Space: space, Binary: bin}
+	root := b.AutoRoot
+	if !b.Auto(agent) {
+		root = b.PickupRoot
+	}
+	p := Project{Root: root, Space: space, Binary: bin}
 	for _, c := range clients {
 		if c.name == agent && c.hooks != "" {
 			_, access, err := p.server(c)
-			return err == nil && access == Writer
+			return err == nil && b.Auto(agent) && access == Writer,
+				err == nil && b.PicksUp(agent) && root == b.PickupRoot && access != other && access != absent
 		}
 	}
-	return false
+	return false, false
 }
 
 func (b Binding) Auto(agent string) bool {
 	return b.ThreadFor(agent) != "" && slices.Contains(b.Automatic, agent)
+}
+
+func (b Binding) PicksUp(agent string) bool {
+	return b.ThreadFor(agent) != "" && slices.Contains(b.Pickup, agent)
+}
+
+// SetPickup changes only the private binding. Turning it off must work even
+// after the client has been disconnected or its hook removed.
+func (p Project) SetPickup(agent string, on bool) error {
+	if agent != "claude" && agent != "codex" {
+		return errors.New("pickup requires claude or codex")
+	}
+	e, err := read(filepath.Join(p.Space, bindingFile))
+	if err != nil {
+		return err
+	}
+	b, err := decodeBinding(e.before)
+	if err != nil {
+		return err
+	}
+	if on {
+		c, err := setupClient(agent)
+		if err != nil {
+			return err
+		}
+		a, err := p.agentStatus(c, b)
+		if err != nil || a.Thread == "" || a.HookMissing || a.Access == absent || a.Access == other {
+			return fmt.Errorf("pickup requires a matching %s connection and managed prompt hook; check 'whisper doctor'", agent)
+		}
+		if (len(b.Pickup) > 0 && b.PickupRoot != p.Root) || (len(b.Automatic) > 0 && b.AutoRoot != p.Root) {
+			return errors.New("follow project changed; check settings with 'whisper doctor'")
+		}
+		b.PickupRoot = p.Root
+	}
+	if b.PicksUp(agent) == on {
+		return nil
+	}
+	b.Pickup = membership(b.Pickup, agent, on)
+	if len(b.Pickup) == 0 {
+		b.PickupRoot = ""
+	}
+	e.after, err = json.Marshal(b)
+	if err != nil {
+		return err
+	}
+	return e.apply()
 }
 
 func (b Binding) ThreadFor(agent string) string {
@@ -314,6 +370,11 @@ func (p Project) Status() (string, error) {
 					mode = "automatic marked checkpoints"
 				}
 				fmt.Fprintf(&out, "; following %s (%s)", a.Thread, mode)
+				if a.PickupBlocked {
+					out.WriteString("; queue pickup blocked; check settings")
+				} else if a.Pickup {
+					out.WriteString("; queue pickup ON")
+				}
 				writeObservation(&out, a.Observation, head)
 			} else {
 				fmt.Fprint(&out, "; follow hook missing")

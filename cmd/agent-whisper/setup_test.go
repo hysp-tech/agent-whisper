@@ -73,7 +73,7 @@ func TestSetup(t *testing.T) {
 	missing(p.Space)
 	missing(".mcp.json")
 	out := run("claude codex gemini\n\n\nwrite\nauto\nread\napply auto\n")
-	for _, text := range []string{"AUTO-PUBLISH", "MCP review-only | whisper_find, whisper_handoffs, whisper_propose, whisper_resume", "MCP read-only | whisper_find, whisper_handoffs, whisper_resume", "automatic marked checkpoints ON"} {
+	for _, text := range []string{"AUTO-PUBLISH", "MCP review-only | whisper_delegate, whisper_find, whisper_handoffs, whisper_propose, whisper_queue, whisper_resume", "MCP read-only | whisper_find, whisper_handoffs, whisper_queue, whisper_resume", "automatic marked checkpoints ON"} {
 		if !strings.Contains(out, text) {
 			t.Fatal(text, out)
 		}
@@ -99,6 +99,9 @@ func TestSetup(t *testing.T) {
 		}
 		return string(out)
 	}
+	if err := p.SetPickup("codex", true); err != nil {
+		t.Fatal(err)
+	}
 	marker := regexp.MustCompile(`Whisper\[[A-Z0-9]+\]: `).FindString(event("UserPromptSubmit", ""))
 	if marker == "" || !strings.Contains(event("Stop", marker+"finished test"), "revision 1") {
 		t.Fatal("no auto checkpoint")
@@ -123,7 +126,7 @@ func TestSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := read(".codex/hooks.json")
-	if out := run("codex\nreceive\napply\n"); strings.Contains(out, "AUTO-PUBLISH") || strings.Contains(event("UserPromptSubmit", ""), "Whisper[") || strings.TrimSpace(event("Stop", marker+"again")) != "{}" {
+	if out := run("codex\nreceive\napply\n"); !strings.Contains(out, "Keep queue pickup") || strings.Contains(out, "AUTO-PUBLISH") || strings.Contains(event("UserPromptSubmit", ""), "Whisper[") || strings.TrimSpace(event("Stop", marker+"again")) != "{}" {
 		t.Fatal(out)
 	}
 	if before != read(".codex/hooks.json") {
@@ -138,9 +141,12 @@ func TestSetup(t *testing.T) {
 	if out := run("claude\n\napply\n"); strings.Contains(out, "merge ") || strings.Contains(out, "create ") {
 		t.Fatal(out)
 	}
+	if err := p.SetPickup("claude", true); err != nil {
+		t.Fatal(err)
+	}
 	run("claude\noff\napply\n")
 	b, err := project.ReadBinding(p.Space)
-	if err != nil || b.ThreadFor("codex") != "main" || b.ThreadFor("claude") != "" {
+	if err != nil || b.ThreadFor("codex") != "main" || b.ThreadFor("claude") != "" || !b.PicksUp("codex") || len(b.Pickup) != 1 {
 		t.Fatal(b, err)
 	}
 	run("codex\noff\napply\n")
@@ -160,7 +166,7 @@ func TestSetup(t *testing.T) {
 		if out := run("codex desktop\nauto\napply global\n"); read(path) != untouched || !strings.Contains(out, "apply auto global") {
 			t.Fatal(out)
 		}
-		if out := run("desktop\napply global\n"); !strings.Contains(read(path), "not-for-output") || strings.Contains(out, "not-for-output") || !strings.Contains(out, "MCP read-only | whisper_find, whisper_handoffs, whisper_resume") {
+		if out := run("desktop\napply global\n"); !strings.Contains(read(path), "not-for-output") || strings.Contains(out, "not-for-output") || !strings.Contains(out, "MCP read-only | whisper_find, whisper_handoffs, whisper_queue, whisper_resume") {
 			t.Fatal(out)
 		}
 	}

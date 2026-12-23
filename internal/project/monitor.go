@@ -11,13 +11,15 @@ import (
 // AgentStatus describes project settings and recorded hook output, never
 // whether a vendor client is running or a model read an entry.
 type AgentStatus struct {
-	Name, Thread string
-	Access       Access
-	Observation  follow.Observation
-	Automatic    bool
-	AutoBlocked  bool
-	HookMissing  bool
-	Unavailable  bool
+	Name, Thread  string
+	Access        Access
+	Observation   follow.Observation
+	Automatic     bool
+	AutoBlocked   bool
+	Pickup        bool
+	PickupBlocked bool
+	HookMissing   bool
+	Unavailable   bool
 }
 
 func (p Project) agentStatus(c client, b Binding) (AgentStatus, error) {
@@ -27,6 +29,8 @@ func (p Project) agentStatus(c client, b Binding) (AgentStatus, error) {
 		return a, err
 	}
 	a.AutoBlocked = a.Automatic && (access != Writer || b.AutoRoot != p.Root)
+	a.Pickup = b.PicksUp(c.name)
+	a.PickupBlocked = a.Pickup && (access == absent || access == other || b.PickupRoot != p.Root)
 	e, err := p.managedHooks(c, a.Automatic)
 	if err != nil || e.after != nil {
 		a.HookMissing = true

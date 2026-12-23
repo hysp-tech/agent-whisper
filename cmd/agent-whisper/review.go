@@ -81,7 +81,7 @@ func review(ctx context.Context, p project.Project, s *whisper.Store, d whisper.
 			preview.WriteString(original)
 		}
 		if d.To != "" {
-			fmt.Fprintf(&preview, "Handoff to: %s (not private)\n", d.To)
+			fmt.Fprintf(&preview, "Handoff to: %s (not private). Publishing does not authorize execution.\n", d.To)
 		}
 		fmt.Fprintf(&preview, "Audience: all readers of this space. Author label: %s.\nRetention: local plaintext, no automatic expiry. Published entries are append-only.\nExact text (quoted): %q\n", d.Agent, candidate.Text)
 		var confirmation string

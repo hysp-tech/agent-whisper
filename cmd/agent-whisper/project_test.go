@@ -140,9 +140,9 @@ func TestProjectOnboarding(t *testing.T) {
 	report := run("doctor")
 	for _, want := range []string{
 		"main at r1 | pending drafts: 0",
-		"claude (.mcp.json): MCP review-only | whisper_find, whisper_handoffs, whisper_propose, whisper_resume\n",
-		"codex (.codex/config.toml): MCP read/write | whisper_find, whisper_handoffs, whisper_propose, whisper_publish, whisper_resume\n",
-		"cursor (.cursor/mcp.json): MCP read-only | whisper_find, whisper_handoffs, whisper_resume\n",
+		"claude (.mcp.json): MCP review-only | whisper_delegate, whisper_find, whisper_handoffs, whisper_propose, whisper_queue, whisper_resume\n",
+		"codex (.codex/config.toml): MCP read/write | whisper_delegate, whisper_find, whisper_handoffs, whisper_propose, whisper_publish, whisper_queue, whisper_resume\n",
+		"cursor (.cursor/mcp.json): MCP read-only | whisper_find, whisper_handoffs, whisper_queue, whisper_resume\n",
 		"Probe: pending", "whisper probe codex",
 	} {
 		if !strings.Contains(report, want) {
@@ -165,7 +165,31 @@ func TestProjectOnboarding(t *testing.T) {
 	if status := run("status"); !strings.Contains(status, "Probe: emitted") || !strings.Contains(status, "1 pending") || !strings.Contains(status, "Last entries emitted: r1–r1") || strings.Contains(status, "Review the import") || strings.Contains(status, code) {
 		t.Fatal(status)
 	}
+	result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "whisper_publish", Arguments: whisper.Publish{Thread: "audit", Kind: "handoff", To: "claude", Text: "brief not in notice"}})
+	if err != nil || result.IsError {
+		t.Fatal(result, err)
+	}
+	if got := prompt(); !strings.Contains(got, "another message") || strings.Contains(got, "audit") {
+		t.Fatal(got)
+	}
+	run("pickup", "claude", "on")
+	for _, check := range []string{"doctor", "status"} {
+		if got := run(check); strings.Count(got, "queue pickup ON") != 1 {
+			t.Fatal(got)
+		}
+	}
+	if got := prompt(); !strings.Contains(got, "audit handoff r1") || strings.Contains(got, "brief not in notice") {
+		t.Fatal(got)
+	}
+	run("pickup", "claude", "off")
+	if got := run("status"); strings.Contains(got, "pickup ON") {
+		t.Fatal(got)
+	}
+	run("pickup", "claude", "on")
 	run("follow", "export")
+	if got := run("status"); strings.Contains(got, "pickup ON") {
+		t.Fatal(got)
+	}
 	if got := prompt(); !strings.Contains(got, "Keep CSV headers") || !strings.Contains(got, "codex") {
 		t.Fatal(got)
 	}

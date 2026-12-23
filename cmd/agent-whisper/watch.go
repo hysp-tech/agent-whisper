@@ -141,6 +141,11 @@ func dashboard(name string, s project.Snapshot, preview, screen bool) string {
 			case a.Automatic:
 				out.WriteString(" · auto-publish ON")
 			}
+			if a.PickupBlocked {
+				out.WriteString(" · pickup blocked")
+			} else if a.Pickup {
+				out.WriteString(" · pickup ON")
+			}
 			o := a.Observation
 			if o.Checked != "" {
 				fmt.Fprintf(&out, " · r%d", o.Seen)

@@ -80,15 +80,16 @@ func (s *Store) mark(ctx context.Context, through map[string]int64, handoff int6
 
 // Reuse the protocol's latest-ack projection. An assignment leaves Waiting
 // only after a terminal acknowledgement, not after a read or a proposal.
-const openWork = `, work AS (
-	SELECT h.id AS original, coalesce(a.id,h.id) AS updated, coalesce(a.status,'pending') AS state
+const assignments = `, work AS (
+	SELECT h.id AS original, coalesce(a.id,h.id) AS updated, coalesce(a.status,'pending') AS state,
+	h.thread, h.recipient, m.rev IS NOT NULL AS reviewed
 	FROM entries h` + latestAck + `
 	LEFT JOIN marks m ON m.thread=h.thread AND m.handoff_rev=h.rev
-	WHERE h.kind='handoff' AND h.recipient<>'' AND m.rev IS NULL)`
+	WHERE h.kind='handoff' AND h.recipient<>'')`
 
 const inboxLimit = 20
 
-func (tx snapshot) inbox(ctx context.Context, a *Activity, page DesktopPage, preview bool) error {
+func (tx snapshot) desktop(ctx context.Context, a *Activity, page DesktopPage, preview bool) error {
 	box := &a.Inbox
 	box.Filter = page.InboxFilter
 	switch box.Filter {
@@ -117,15 +118,30 @@ func (tx snapshot) inbox(ctx context.Context, a *Activity, page DesktopPage, pre
 			a.Head = t.Head
 		}
 	}
-	work := openWork
+	work := assignments
 	if tx.legacy {
-		work = `, work AS (SELECT id AS original,id AS updated,'pending' AS state FROM entries WHERE kind='handoff' AND recipient<>'')`
+		work = `, work AS (SELECT id AS original,id AS updated,'pending' AS state,thread,recipient,0 AS reviewed
+			FROM entries WHERE kind='handoff' AND recipient<>'')`
+	}
+	if page.Board != nil {
+		if box.Filter != "" {
+			return errors.New("choose a single desktop view")
+		}
+		// Keep an inspected exchange pinned even when publication moves its
+		// card off the current page or a local review hides it.
+		if a.HandoffRev != 0 {
+			if err := tx.QueryRowContext(ctx, marks+` SELECT EXISTS(SELECT 1 FROM marks WHERE thread=? AND handoff_rev=?)`,
+				a.Thread, a.HandoffRev).Scan(&box.Reviewed); err != nil {
+				return err
+			}
+		}
+		return tx.board(ctx, a, marks+work, *page.Board, preview)
 	}
 	if err := tx.QueryRowContext(ctx, marks+work+`
 		SELECT count(*) FILTER (WHERE state IN ('pending','accepted')),
 		count(*) FILTER (WHERE state IN ('completed','declined')),
 		EXISTS(SELECT 1 FROM marks WHERE thread=? AND handoff_rev=? AND handoff_rev>0)
-		FROM work`, a.Thread, a.HandoffRev).Scan(&box.Waiting, &box.Results, &box.Reviewed); err != nil {
+		FROM work WHERE NOT reviewed`, a.Thread, a.HandoffRev).Scan(&box.Waiting, &box.Results, &box.Reviewed); err != nil {
 		return err
 	}
 	if box.Filter == "" || (box.Filter == "new" && box.New == 0) ||
@@ -155,7 +171,7 @@ func (tx snapshot) inbox(ctx context.Context, a *Activity, page DesktopPage, pre
 			CASE WHEN ?1 THEN substr(h.body,1,180) ELSE '' END,
 			CASE WHEN ?1 AND u.id<>h.id THEN substr(u.body,1,180) ELSE '' END
 			FROM work w JOIN entries h ON h.id=w.original JOIN entries u ON u.id=w.updated
-			WHERE w.updated<=?2 AND (w.state IN ('completed','declined'))=?4
+			WHERE NOT w.reviewed AND w.updated<=?2 AND (w.state IN ('completed','declined'))=?4
 			ORDER BY w.updated DESC LIMIT ?3`, preview, upper, inboxLimit+1, box.Filter == "results")
 	}
 	if err != nil {

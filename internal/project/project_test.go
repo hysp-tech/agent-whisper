@@ -216,3 +216,60 @@ func TestDoctorNoManagedServers(t *testing.T) {
 		t.Fatal("doctor created follow state")
 	}
 }
+
+func TestPickupNeedsManagedConnection(t *testing.T) {
+	p := newProject(t)
+	if err := p.SetPickup("claude", true); err == nil {
+		t.Fatal("enabled without Follow")
+	}
+	if err := p.SetPickup("claude", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Connect("claude", Reader, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Follow("main", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"codex", "cursor", "gemini", "other"} {
+		if err := p.SetPickup(name, true); err == nil {
+			t.Fatal("enabled without managed hook", name)
+		}
+	}
+	for range 2 {
+		if err := p.SetPickup("claude", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := ReadBinding(p.Space)
+	if err != nil || len(b.Pickup) != 1 {
+		t.Fatal(b, err)
+	}
+	if auto, pickup := b.HookPermissions(p.Space, "claude"); auto || !pickup {
+		t.Fatal(auto, pickup)
+	}
+	if err := os.Remove(".mcp.json"); err != nil {
+		t.Fatal(err)
+	}
+	if auto, pickup := b.HookPermissions(p.Space, "claude"); auto || pickup {
+		t.Fatal("pickup active without connection")
+	}
+	if err := p.SetPickup("claude", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetPickup("claude", true); err == nil {
+		t.Fatal("enabled without connection")
+	}
+	if _, err := p.Connect("claude", Reader, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(".claude/settings.local.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetPickup("claude", true); err == nil {
+		t.Fatal("enabled without managed hook")
+	}
+	if b, err := ReadBinding(p.Space); err != nil || len(b.Pickup) != 0 || b.PickupRoot != "" || b.Thread != "main" {
+		t.Fatal(b, err)
+	}
+}

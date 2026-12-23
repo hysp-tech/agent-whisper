@@ -140,6 +140,7 @@ func (s *Setup) Plan() (*SetupPlan, error) {
 	plan := &SetupPlan{project: p, binding: s.binding, Confirmation: "apply"}
 	b := s.current
 	b.Agents, b.Automatic = slices.Clone(b.Agents), slices.Clone(b.Automatic)
+	b.Pickup = slices.Clone(b.Pickup)
 	var auto, global bool
 	var out strings.Builder
 	fmt.Fprintf(&out, "\nReview setup\n  Project: %q\n  Initialize or reuse space: %q\n  Executable: %q\n", p.Root, p.Space, p.Binary)
@@ -177,6 +178,10 @@ func (s *Setup) Plan() (*SetupPlan, error) {
 		b.Agents = membership(b.Agents, c.name, choice.Receive)
 		b.Automatic = membership(b.Automatic, c.name, choice.Auto)
 		if !choice.Receive {
+			b.Pickup = membership(b.Pickup, c.name, false)
+			if len(b.Pickup) == 0 {
+				b.PickupRoot = ""
+			}
 			out.WriteString("    Automatic updates off\n")
 			continue
 		}
@@ -186,6 +191,9 @@ func (s *Setup) Plan() (*SetupPlan, error) {
 		}
 		plan.edits = append(plan.edits, hook)
 		fmt.Fprintf(&out, "    UserPromptSubmit: receive %s\n", s.Thread())
+		if b.PicksUp(c.name) {
+			out.WriteString("    Keep queue pickup: handoff and result metadata across threads\n")
+		}
 		if choice.Auto {
 			out.WriteString("    Stop: AUTO-PUBLISH marked summaries to all readers without further review.\n")
 			auto = true

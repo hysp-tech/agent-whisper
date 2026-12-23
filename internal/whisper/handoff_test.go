@@ -167,6 +167,14 @@ func TestLegacyReaderAndConcurrentUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
+	legacy, err := Open(dir, "codex", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer legacy.Close()
+	if q, err := legacy.Queue(ctx, QueueQuery{Lane: "incoming"}); err != nil || len(q.Items) != 1 || q.Items[0].Status != "pending" {
+		t.Fatal(q, err)
+	}
 	reader, err := Open(dir, "cursor", true)
 	if err != nil {
 		t.Fatal(err)
@@ -181,6 +189,9 @@ func TestLegacyReaderAndConcurrentUpgrade(t *testing.T) {
 	}
 	if v, err := reader.ReadActivity(ctx, "main", true, &DesktopPage{HandoffRev: 1}); err != nil || len(v.Entries) != 1 || v.Entries[0].Text != "original" {
 		t.Fatal(v, err)
+	}
+	if b := desktopView(t, reader, DesktopPage{Board: &BoardQuery{}}).Board; b.Pending.Total != 1 || b.Pending.Cards[0].Excerpt != "original" {
+		t.Fatal(b)
 	}
 	for _, filter := range []string{"new", "waiting", "results"} {
 		box := desktopView(t, reader, DesktopPage{InboxFilter: filter}).Inbox

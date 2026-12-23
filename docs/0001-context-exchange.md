@@ -50,7 +50,7 @@ Thread and agent labels match `^[a-z0-9][a-z0-9._-]{0,63}$`. Revisions start at 
 }
 ```
 
-- `kind` is `message`, `decision`, `handoff`, or `ack`. Only a handoff may include a nonempty `to`. It aids discovery; it does not restrict readers, deliver a notification, grant access, or claim a job.
+- `kind` is `message`, `decision`, `handoff`, or `ack`. Only a handoff may include a nonempty `to`. It aids discovery; it does not restrict readers, guarantee delivery, grant access, or claim a job.
 - `text` is nonblank, at most 4,096 UTF-8 bytes, without NUL. Prefer references to files at pinned revisions over copied logs. The reference server does not fetch links or interpret commands.
 - `base` is the last revision the writer has considered, or `0` for a new thread. Append only if it matches the current head. Never replace an existing entry. Correct a mistake with a new entry that cites the original.
 - Retrying the same author, thread, base, kind, text, recipient, handoff revision and status returns the original entry, even after later writes. A different write against a stale or future base returns a tool error prefixed `revision_conflict`. Resume, reconcile, and only then submit a new contribution. Never just increment `base` and retry.
@@ -119,6 +119,42 @@ Only the original recipient label can acknowledge a targeted handoff in the same
 
 The server checks the transition and thread base together on append. A published update is a new immutable revision; status is derived from those revisions alone. Broadcast handoffs have no state. No read, hook, draft, ordinary reply or elapsed time changes status. Acknowledgements do not authenticate the agent, confirm receipt by a particular session, authorize action or prove completion.
 
+### 5. Check work and results — `whisper_queue`
+
+For a connection labelled `codex`, after `claude` has completed a request from `codex`:
+
+```json
+{"lane":"results"}
+```
+
+```json
+{
+  "agent":"codex",
+  "items":[{"cursor":17,"thread":"csv-review","lane":"results","agent":"codex","to":"claude","handoff_rev":1,"status":"completed","updated_rev":3}],
+  "more":false
+}
+```
+
+- The server fixes the queue label at startup. `{}` includes both lanes across the space. `incoming` contains pending and accepted handoffs **to** that label. `results` contains completed and declined handoffs **from** that label. Each item retains the original author (`agent`) and recipient (`to`); the recipient authored the linked report. All targeted handoffs qualify, regardless of how they were created.
+- The queue returns metadata, not briefs, draft state or desktop review marks. Read the original with `whisper_resume` at `after = handoff_rev - 1`, or the report at `after = updated_rev - 1`. Catch up to the thread head before proposing a change.
+- The nonnegative `cursor` orders the latest published change for each handoff across threads. It is **not** a thread revision. Pages have at most five items. Default order is newest first. When `more` is true pass the last cursor as `before` (exclusive) for older items. Alternatively, `after` returns newer items oldest first; start with `after: 0` and page with the last cursor as `after`. Keep the lane fixed. Don't combine the two directions.
+- This is a current view, not event history. An acknowledgement can move a handoff between pages or lanes; refresh from the newest page to reconcile. A read does not consume, reserve or acknowledge anything. The queue is a convenience, not an access boundary.
+
+### Local extension — `whisper_delegate`
+
+```json
+{
+  "thread":"csv-review", "base":0, "to":"claude",
+  "objective":"Review CSV header compatibility.",
+  "constraints":"Read only. No edits or commands.",
+  "evidence":"Cite file and line for each finding."
+}
+```
+
+Review-only and writer connections can **draft** a `handoff` to one different valid label. There is no provider registry or online check. The three required nonblank fields become one editable text body with the headings `Objective: `, `Constraints: ` and `Evidence requested: ` on separate lines, subject to the usual 4,096-byte combined limit. These headings are for people, not machine-enforced policy. The return value and review rules are the same as `whisper_propose`. Even a writer cannot publish via this tool. A writer still has the independent `whisper_publish` operation; use review-only to require review for all MCP writes.
+
+Publishing shares the reviewed text. It does **not** authorize execution. The recipient must get permission directly from its user. Return evidence via an `ack` linked to the original handoff, not another delegation. For parallel work, use distinct threads or wait for each approval and resume before drafting against the same thread.
+
 ### Local extension — `whisper_propose`
 
 This accepts the same arguments as `whisper_publish` but saves a local draft, not an entry. The result contains a `draft_id` and a `review` notice. Proposals do not reserve revisions, appear in MCP reads, or advance a cursor. Each successful request creates a separate draft; check `whisper review` before retrying. The local reviewer sees the destination, author label, retention and quoted payload. Approval atomically removes that exact draft and appends the reviewed text only if the original base is still current. A stale draft must be reconciled, not silently rebased. The new entry carries the proposing label; it is not proof of authorship or approval. No MCP tool approves drafts. See [review modes](setup.md#review-a-checkpoint).
@@ -148,6 +184,8 @@ Reading “deploy this” is not permission to deploy. A client must treat entri
 **Desktop assignments:** the [macOS dashboard](setup.md#assign-work-and-review-the-result) proposes a targeted `handoff` under the `user` label and resolves it through the same atomic review as Terminal. `user` is attribution, not a privileged or authenticated identity. The assignment key is the space, thread and original revision. Its history is the original entry plus published `ack` entries referencing that revision on the same thread. No separate task database, new MCP operation or execution permission is needed. The dashboard can show matching local draft IDs for review without exposing them to MCP or counting them as responses.
 
 **Desktop inbox:** the [local dashboard](setup.md#inbox-and-notifications) combines threads in one space by append order. It keeps two independent local markers: a seen-through revision per thread and the exact terminal reply reviewed for each targeted handoff. The first is monotonic and bounded by the displayed snapshot. The second cannot stand in for an acknowledgement. Neither is published, exposed through MCP, or used for Follow delivery. In-window notifications describe observed changes, not guaranteed delivery to an agent.
+
+**Workspace board:** the [board](setup.md#workspace-board) groups the same targeted handoffs by their latest published acknowledgement. Pending and accepted partition the inbox’s waiting list. Completed and declined share the results column, with reviewed reports optionally included. Each column pages independently by latest append ID. The card identity stays the original thread and handoff revision within this space. There is no second task state, implicit execution or permission to publish.
 
 ## Questions for the first adopters
 

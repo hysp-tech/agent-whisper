@@ -23,6 +23,7 @@ const projectUsage = `Project commands (run setup or init at the root):
   whisper handoffs [-to AGENT] [-status STATE] [THREAD|.]
                                                  List targeted handoffs and their reported status
   whisper follow [-dry-run] [THREAD|.]           Set Claude Code and Codex to incoming only (. = main)
+  whisper pickup CLIENT on|off                   Notify claude or codex of queue metadata across threads
   whisper unfollow                               Pause all managed hooks; leave MCP connected
   whisper probe CLIENT                           Test the next managed prompt in claude or codex
   whisper doctor                                 Test project MCP tools and check prompt hook activity
@@ -50,6 +51,8 @@ func runProject(args []string) error {
 		maxArgs = 1
 	case "probe":
 		minArgs, maxArgs = 1, 1
+	case "pickup":
+		minArgs, maxArgs = 2, 2
 	case "connect":
 		fs.BoolVar(&readOnly, "read-only", false, "omit proposal and publish tools")
 		fs.BoolVar(&reviewOnly, "review-only", false, "allow proposals instead of direct publishing")
@@ -83,6 +86,14 @@ func runProject(args []string) error {
 		return runWatch(p, fs.Arg(0), once, showText)
 	case "review":
 		return runReview(p, fs.Arg(0))
+	case "pickup":
+		if fs.Arg(1) != "on" && fs.Arg(1) != "off" {
+			return errors.New("usage: whisper pickup <claude|codex> on|off")
+		}
+		if err := p.SetPickup(fs.Arg(0), fs.Arg(1) == "on"); err != nil {
+			return err
+		}
+		fmt.Printf("%s queue pickup %s (cross-thread metadata on prompt submission). No execution or publishing permissions changed.\n", fs.Arg(0), fs.Arg(1))
 	case "probe":
 		code, err := p.Probe(fs.Arg(0))
 		if err != nil {
@@ -135,6 +146,7 @@ func runProject(args []string) error {
 			action = "Would follow"
 		}
 		fmt.Printf("%s %s (incoming only) via:\n  %s\n", action, thread, strings.Join(paths, "\n  "))
+		fmt.Println("Follow resets queue pickup and automatic checkpoints to off.")
 		if !preview {
 			fmt.Println("Review and enable the prompt hooks in your clients.")
 		}

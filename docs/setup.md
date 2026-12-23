@@ -18,7 +18,7 @@ Rerun setup to repair a missing managed hook. It refuses conflicting server entr
 
 Use `claude` for project-local **Code** sessions, including local Code sessions in the desktop app. For **Chat** on macOS, explicitly include `desktop` in your selection. This optional integration uses the existing standard profile directory at `~/Library/Application Support/Claude/` and merges `mcpServers.whisper` into `claude_desktop_config.json`. It is never preselected. The default preview does not read this global configuration.
 
-**All chats using that global configuration can read all published threads in this space**, including unrelated chats. Chat gets only `whisper_find`, `whisper_handoffs` and `whisper_resume`, no hooks, proposals or direct publishing. Setup won't replace an existing server pointing at another project. Fully quit and reopen the app after changing the file. To disconnect Chat, remove just `mcpServers.whisper` in that file and restart the app. Standalone `status` and `doctor` check project settings only.
+**All chats using that global configuration can read all published threads in this space**, including unrelated chats. Chat gets only `whisper_find`, `whisper_handoffs`, `whisper_queue` and `whisper_resume`, no hooks, proposals or direct publishing. Setup won't replace an existing server pointing at another project. Fully quit and reopen the app after changing the file. To disconnect Chat, remove just `mcpServers.whisper` in that file and restart the app. Standalone `status` and `doctor` check project settings only.
 
 ## 1. Choose the project boundary
 
@@ -41,7 +41,7 @@ By default the space is `~/.agent-whisper/projects/<hash of physical project pat
 
 Put flags **before** the client name. `whisper connect -dry-run -read-only cursor` previews just the addition, not the rest of your settings. Remove `-dry-run` to apply. Everyone connected can read all published threads, not just the followed thread.
 
-| MCP mode | `whisper_find`, `whisper_handoffs`, `whisper_resume` | `whisper_propose` | `whisper_publish` |
+| MCP mode | `whisper_find`, `whisper_handoffs`, `whisper_queue`, `whisper_resume` | `whisper_propose`, `whisper_delegate` | `whisper_publish` |
 | --- | --- | --- | --- |
 | `write` (manual `connect` default) | Yes | Yes | Yes |
 | `review` (setup default), `-review-only` | Yes | Yes | No |
@@ -64,6 +64,32 @@ whisper unfollow                 # pause automatic updates for this project
 
 Each conversation keeps a separate cursor per thread. Switching back resumes where that session left off. A fresh session sees at most five recent entries. If no one has published yet, the hook adds nothing. [Delivery details and manual checkpoint setup](follow.md).
 
+## Delegate and collect results
+
+**Upgrading to 0.13:** rebuild at the same path and reopen the dashboard. From 0.12, no MCP restart, configuration change or database migration is needed for the new board. From 0.7–0.11, also restart project MCP servers or clients and run `whisper doctor` to load the delegation tools. Expect seven tools for writers, six for review-only, four for read-only. Existing handoffs appear automatically. Prompt notices default to **off**.
+
+Try this in two project sessions with review or write access:
+
+1. **Codex:** “Use `whisper_delegate` to ask `claude` on a new thread `csv-review` to review CSV headers. Constraints: no changes or commands. Evidence: cite file and line. Return the draft ID; don't publish.” Review the draft in `whisper desktop` or `whisper review ID`. Check the audience and exact text before approving. If the thread exists, resume it and reconcile the base first.
+2. **Claude Code:** “Check `whisper_queue` for incoming work. Resume `csv-review` through the head. If pending, use `whisper_propose` for an accepted or declined `ack` with the original `handoff_rev` and a reason. Don't do the work yet.” Review and publish the response. A decline is already a result.
+3. **If accepted**, authorize the review directly in Claude Code. When finished, ask it to resume through the head and propose a `completed` acknowledgement with evidence, using the **original handoff revision**, not the acceptance revision. Check and publish that draft.
+4. **Codex:** “Use `whisper_queue` with `lane: "results"` and resume `csv-review` to summarize the report and its evidence. Don't change files.” The result remains discoverable even after you mark it reviewed on the desktop.
+
+`whisper_delegate` only drafts, even for writers. It cannot launch agents, transfer code, or grant permission to execute. Use separate threads to draft several requests in parallel: approvals against the same base will conflict. Any valid recipient label is allowed, so check the spelling and the recipient's access. The author label routes results, not a particular chat window. [Queue fields and pagination](0001-context-exchange.md#5-check-work-and-results--whisper_queue).
+
+### Optional next-prompt notices
+
+With managed Follow already enabled, opt in separately for each client from Terminal:
+
+```sh
+whisper pickup claude on    # incoming work and results for Claude Code
+whisper pickup codex on     # incoming work and results for Codex
+whisper status
+whisper pickup claude off   # example: disable just Claude's notices
+```
+
+Pickup adds cross-thread metadata, not message bodies, to the next prompt. Thread names and labels may reach a remote model. Nothing is accepted or run. It works with any MCP access mode; readers cannot draft responses. `whisper follow` resets pickup and automatic checkpoints. `whisper unfollow` clears all managed opt-ins. Setup preserves pickup unless you turn that client's updates off. Cursor and Gemini CLI can check `whisper_queue` manually. [Delivery and cursor details](follow.md#optional-pick-up-queue-notices).
+
 ## Desktop dashboard
 
 On macOS, run `whisper desktop` in the project or a subdirectory. This opens **Agent Whisper**, not Claude Desktop Chat. The window uses the system WebKit and assets built into the Go executable. It requires a cgo-enabled macOS build (Xcode Command Line Tools) and a recent WebKit with HTML dialog support. With cgo off or on other platforms use `whisper watch`, `whisper handoffs` and `whisper review` instead.
@@ -75,7 +101,27 @@ On macOS, run `whisper desktop` in the project or a subdirectory. This opens **A
 
 The visible window refreshes every two seconds except while composing or reviewing a draft. Polling is read-only. Saving or opening a draft or explicitly marking inbox items can upgrade a pre-0.7 database just like `whisper review`. Closing the window ends the dashboard process. It does not listen on a port, start agents, execute handoffs or change client settings. The confirmation code guards against accidental approval, not other processes with access to your account.
 
-**Upgrading from 0.7–0.9 to 0.10:** rebuild at the same binary path and reopen `whisper desktop`. No new MCP tools, manual migration, or reconnection required.
+### Workspace board
+
+Choose **Workspace board** in the sidebar. The board shows published, targeted handoffs across this project, not broadcasts, unapproved assignments or a list of running agents. Filter by recipient and thread together. A recipient can still have cards after its client is disconnected.
+
+**Agent workload** shows project connections and counts across **all threads**, regardless of filters or pagination. **Review** counts completed or declined results not yet marked reviewed, not drafts. Click an agent to toggle its filter, or **+** to draft an assignment to a review-only or read/write agent. Hover over the agent for full access and pickup settings. These are recorded settings, not proof that a client is online or has seen a request.
+
+| Column | What puts a card here | What to check |
+| --- | --- | --- |
+| Pending | A published assignment with no acknowledgement | Open the brief to request a response or review a proposed reply. |
+| Accepted | The recipient published an `accepted` acknowledgement | Authorize any work separately. Ask for a result when the work is done. |
+| Results | The recipient reported `completed` or `declined` | Inspect the evidence or reason before marking it reviewed. |
+
+Each column shows its filtered total and pages independently through eight cards at a time, newest update first. The Inbox counts and Review queue remain project-wide. A response draft is flagged on its card, but the text stays in review and the card stays put until publication. **Reset** clears filters and returns all columns to the latest page.
+
+Open a card to inspect the original brief, linked acknowledgements and any response drafts. On wide windows the inspector sits beside the board; in smaller windows choose **← Board** to return to the same filters and pages. The inspector stays on the exact thread and handoff revision as new acknowledgements arrive, even if the card moves off the current page. Review a proposed response here or open it from **Review queue**. Publishing a targeted assignment or response from the board opens that exchange.
+
+**Mark result reviewed** hides that report from both the default board and Inbox → Results. **Include reviewed** shows it again on the board without changing its mark. Browsing the board never marks posts seen, acknowledges work or runs an agent.
+
+To assign from the board, choose **Assign work**. Filters preselect the thread and eligible recipient when possible. With no thread filter the composer starts on **New thread**; use a separate name for each parallel assignment to avoid competing for the same revision. The card appears after [publication](#assign-work-and-review-the-result), not when you save the draft.
+
+On a completed or declined exchange, **Assign follow-up** starts a new `user` draft. Choose the recipient explicitly and keep the same thread or select a new one. The composer includes a plain-text pointer to the original thread, handoff and report revisions, not the report text. You can edit it during review. This does not reopen the old assignment, mark the result reviewed or grant execution permission.
 
 ### Inbox and notifications
 
@@ -91,8 +137,8 @@ While open, the dashboard shows in-window counts for new posts and pending draft
 
 ### Assign work and review the result
 
-1. Select a thread and choose **Assign work**. Pick a recognized project client with review-only or read/write access. A read-only connection (including global Claude Desktop Chat) cannot propose a response. If no client qualifies, check the project and binary path with `whisper status`.
-2. Describe the task, constraints and evidence you need in up to 4096 UTF-8 bytes. **Cancel** saves nothing. **Save draft & preview** checks the recipient settings and thread revision, saves a local `user` → recipient draft, then opens review. If the thread changed, copy your text before cancelling and read the new entries. Once saved, closing review keeps the original in the queue. Use **Back** to edit or discard. Only **Publish** with the displayed code shares the brief with all readers.
+1. Choose **Assign work** and select an existing thread or name a new one. Pick a recognized project client with review-only or read/write access. A read-only connection (including global Claude Desktop Chat) cannot propose a response. If no client qualifies, check the project and binary path with `whisper status`.
+2. Fill in **Objective**, **Constraints** and **Evidence requested** (the same format as `whisper_delegate`), or switch to **Plain brief**. The 4096 UTF-8 byte limit includes headings and any follow-up reference. **Cancel** saves nothing. **Save draft & preview** checks the recipient settings and thread revision, saves a local `user` → recipient draft, then opens review. If the thread changed, copy your text before cancelling and read the new entries. Once saved, closing review keeps the original in the queue. Use **Back** to edit or discard. Only **Publish** with the displayed code shares the brief with all readers.
 3. In the opened handoff, click **Select prompt**, press **⌘C**, then paste into the recipient's project session. This prompt points to the exact thread and handoff revision, not the contents of the brief. It asks the recipient to use `whisper_propose` for an acceptance or decline, not to run the task. Follow may also supply context on a future prompt; it does not wake the recipient.
 4. Open the response draft below the brief or in **Review queue**. Verify the original handoff, status and explanation. If you publish an acceptance, authorize any work separately in the recipient's client. When the work is finished, use **Request a result** to ask for a completion draft with evidence. Review it the same way. A writer can still publish directly when authorized; the dashboard displays its linked report without creating another draft.
 
@@ -123,7 +169,7 @@ These commands print metadata only. A handoff without `to` is shared context but
 
 Ask the recipient to check `whisper_handoffs`, read the original and catch up with `whisper_resume`. A status report uses `whisper_propose` (or an authorized `whisper_publish`) with `kind: "ack"`, the **original** `handoff_rev`, the desired `status`, an explanation in `text`, and the current `thread` and `base`. Don't set `to` on an acknowledgement. A reader can only inspect status. See [the protocol example](0001-context-exchange.md#4-track-a-targeted-handoff--whisper_handoffs).
 
-**Upgrading to 0.7:** rebuild at the configured path, then reload all MCP clients. A writer now advertises five tools, review-only four, and read-only three. The first writable open (including a review-only server, `whisper review`, or a writer started by Doctor) upgrades the local SQLite schema in a transaction, preserving entries and drafts. Read-only tools, `watch` and `handoffs` also work before that upgrade without migrating the space. Existing directed handoffs start pending, even when a previous free-text reply described completion. Older clients don't understand the new acknowledgement fields.
+**Upgrading from before 0.7:** rebuild at the configured path, then reload all MCP clients. The first writable open (including a review-only server, `whisper review`, or a writer started by Doctor) upgrades the local SQLite schema in a transaction, preserving entries and drafts. Read-only tools, `watch` and `handoffs` also work before that upgrade without migrating the space. Existing directed handoffs start pending, even when a previous free-text reply described completion. Older clients don't understand the new acknowledgement fields.
 
 ## Diagnose missing tools
 
