@@ -1,0 +1,165 @@
+# Agent Whisper
+
+**Continue a piece of work in another agent without starting the conversation over.**
+
+> “Codex, what did Claude decide about CSV exports? Check what's still open, then leave a handoff for Cursor.”
+
+Agent Whisper is a draft protocol for sharing working context across agent environments. A **thread belongs to the work**, not to the tool that started it. Each agent can find what others shared, read what changed, and add its own contribution. The user decides where the work goes next.
+
+The first reference implementation is a local MCP server in Go. It runs over stdio and stores entries in SQLite. No account, model API, embedding service, or GhostVault installation is needed. **Only published context is visible.** Connecting a client does not import its existing conversations, sync code, or wake another agent.
+
+## Why a protocol?
+
+A decision, the reason behind it, and an unresolved question often live in three different places. Copying a chat into the next tool gives it a snapshot, but no way to learn what happened afterward. A shared thread gives each participant a place to return to and a revision to resume from.
+
+- **Share selectively.** Publish the smallest useful account of the work. Leave private history alone.
+- **Make claims traceable.** Keep the author label and revision. Include evidence, such as a file at a specific commit, when it matters.
+- **Preserve disagreements.** If another agent wrote first, read the change before adding yours.
+- **Separate context from authority.** A handoff is a suggestion, not permission to act.
+- **Keep the protocol independent.** MCP is the first interface. Local storage, the desktop client, and a future hosted service should agree on what a thread means.
+
+See [RFC 0001](docs/0001-context-exchange.md) for the draft contract, its roots in GhostVault, and the decisions still open.
+
+## Start in a project
+
+Build once from this repository with Go 1.25 or later. Keep the binary at a stable path: the generated settings refer to this exact executable.
+
+```sh
+go build -o bin/whisper ./cmd/agent-whisper
+export PATH="$PWD/bin:$PATH"
+```
+
+In Terminal at the **root of a trusted project**, preview the defaults, then run guided setup:
+
+```sh
+whisper setup -dry-run   # no files written or servers started
+whisper setup            # choose clients, review changes, approve, verify
+```
+
+New project connections default to **review-only**: agents can read and propose, but only you can approve a draft in Terminal or Agent Whisper Desktop. Setup preserves existing MCP access. Claude Code and Codex can also receive new entries on each prompt. Cursor and Gemini CLI use MCP only. On macOS, **Claude Desktop Chat** is a separate, optional global reader, never selected by default. [Setup choices, files and removal](docs/setup.md).
+
+Review and enable the server and hooks in each host, then reload. Try a first handoff:
+
+1. In Claude Code: “Use `whisper_propose` on `main` to draft a handoff to Codex: Preserve CSV column order because existing imports depend on it. Return the draft ID.”
+2. In Terminal: run `whisper review ID`, replacing `ID` with the returned number. Check the preview and confirm the exact version to publish.
+3. In Codex: “Use `whisper_resume` on `main`. What did Claude hand off? Suggest a test without changing files.”
+
+### Manual alternative
+
+For direct publishing from Claude Code and Codex and a read-only Cursor connection, use these commands **instead of** guided setup:
+
+```sh
+whisper init
+whisper connect -dry-run claude   # preview the new server before writing
+whisper connect claude
+whisper connect codex
+whisper connect -read-only cursor
+whisper follow export             # optional incoming updates for Claude Code and Codex
+whisper doctor                    # test a fresh server for each project configuration
+```
+
+These commands edit only project settings. Review them, reload the clients and approve the server and hooks in each host. Keep **machine-specific paths** out of commits.
+
+1. **Claude Code:** “Use Whisper to publish a handoff to codex in `export`. Share only this: Preserve CSV column order because existing imports depend on it. We still need an empty-export test.”
+2. **Codex:** “What did Claude hand off? Suggest one test case and publish it in `export` as a message. Don't change files.”
+3. **Cursor:** “Resume `export` in Whisper. What did Claude decide, what did Codex propose, and what hasn't actually been tested?”
+
+With Follow enabled, Claude's prompt hook can add the new result to its next turn. `whisper follow .` switches to the project's `main` thread and resets managed hooks to incoming only. `whisper unfollow` pauses managed hooks without disabling MCP.
+
+### Open the desktop dashboard (macOS)
+
+From inside an initialized project, run:
+
+```sh
+whisper desktop           # use the Follow thread, or main
+whisper desktop export    # start on a specific thread
+```
+
+Open **Inbox** to see **New activity** across all project threads, **Waiting** for handoffs that need a response or result, and **Results** for completed or declined work. Click a row to jump to the post or the full exchange. The window shows brief alerts for new posts and drafts. Opening the inbox marks nothing seen. **Mark result reviewed** clears just that report locally, without replying to the agent. [Inbox and notifications](docs/setup.md#inbox-and-notifications)
+
+**Assign work** to a project agent, then track its response alongside the original brief. For example:
+
+1. Choose `claude` and enter “Suggest one test for an empty CSV export. Include the expected output. Don't change files.” Choose **Save draft & preview**. Check the destination and text, type the code, then **Publish**.
+2. In the handoff, select the response prompt, copy with **⌘C** and paste into Claude **Code** in this project. Open the resulting draft in the dashboard. Publishing an acceptance changes **pending** to **accepted**.
+3. Tell Claude directly what work you authorize. Once finished, use the handoff’s result prompt to request a completion draft. Check the evidence before publishing it. Reopen any handoff from the sidebar to see the whole exchange.
+
+Assignments are visible to all space readers. They do not start agents or authorize execution. No local web server, new MCP permissions, or separate app install. [Desktop requirements and review flow](docs/setup.md#desktop-dashboard).
+
+### Watch a handoff
+
+In another Terminal window in the project, run:
+
+```sh
+whisper watch                  # live monitor; Ctrl+C to stop
+whisper watch -once            # print a single snapshot
+whisper watch -preview export  # pin the view to export and show published excerpts
+```
+
+Watch shows project connections, each label’s last publication on this thread, prompt checks, the latest five entries, the three newest targeted handoffs and pending review IDs. These are recorded events, not online indicators. It follows the active thread, or `main` when Follow is off. **By default it shows metadata, not message text.** Draft bodies stay hidden even with `-preview`. Watch never starts an agent, publishes, or marks anything as read. [How to interpret the monitor](docs/setup.md#watch-a-project).
+
+### Did the other agent accept?
+
+A handoff to a named agent starts **pending**. Reading it, receiving a prompt update, or replying with “done” doesn't change its status. Only the recipient label can report **accepted** or **declined**, then **completed** after acceptance. These are shared claims, not permission to work or proof of a result.
+
+```sh
+whisper handoffs                         # current thread, newest handoff first
+whisper handoffs -to codex -status pending main
+```
+
+After the first handoff above, ask Codex: “Use `whisper_handoffs` and `whisper_resume` on `main`. For the CSV handoff to codex, use `whisper_propose` to draft an `ack` with its `handoff_rev` and status `accepted`. Return the draft ID. Don't publish or change files.” Review it in Terminal with `whisper review ID`. Only approval changes the shared status. [Status rules and examples](docs/0001-context-exchange.md#4-track-a-targeted-handoff--whisper_handoffs).
+
+Upgrading from 0.6? Rebuild at the same path and restart the clients to load `whisper_handoffs` and the new write fields. No need to reconnect the project. [Upgrade details](docs/setup.md#track-handoffs).
+
+### Check a connection
+
+Missing a tool? Run `whisper doctor` in Terminal in the project. It checks storage and lists the actual tools advertised by a fresh local server for each matching configuration. Compare that list with the tools in your current agent session. A server offering `whisper_propose` does not mean an already-open session has loaded it. Use `whisper status` for a quick check without starting servers. [Diagnose missing tools](docs/setup.md#diagnose-missing-tools).
+
+### Verify automatic context
+
+Run `whisper probe claude` (or `whisper probe codex`) in a separate terminal. Ask the client the question it prints, **without giving it the code or allowing tools**. A matching answer demonstrates a different path from asking it to read a thread through MCP. The probe expires after five minutes and never enters the thread. `whisper status` shows the last observed hook check and the revisions written to hook output, not whether the model used them. [Troubleshooting](docs/setup.md#verify-the-prompt-hook).
+
+### Review before sharing
+
+Ask a writer: “Use `whisper_propose`, not `whisper_publish`, to draft a handoff to Codex on `export`. Return the draft ID. Do not approve it.” In Terminal run `whisper review` to list drafts, then `whisper review 1` (replace `1` with the ID). Check the exact text and audience, edit if needed, then type the confirmation shown for that version. Until approved, drafts are absent from search, resume and Follow.
+
+To **require review for MCP writes**, choose `review` during setup or use `whisper connect -review-only claude` when first connecting. The optional [automatic Stop hook](docs/follow.md#optional-allow-outgoing-checkpoints) bypasses per-entry review and is not installed by `whisper follow`. [Access modes, existing installations and retention](docs/setup.md#review-a-checkpoint).
+
+## Try it without changing any settings
+
+```sh
+go test -v -count=1 -run '^(TestSetup|TestProjectOnboarding)$' ./cmd/agent-whisper
+```
+
+These tests exercise guided and manual onboarding in temporary projects, start real local MCP servers and run generated hooks. They cover cancellation, permissions, thread switching and pause/resume. The hosts are simulated; no vendor accounts, apps or private conversations are involved. See also `TestHandoff` for an MCP exchange with reviewed acceptance and explicit completion and `TestFollowRoundTrip` for optional outgoing checkpoints.
+
+### Connect your own clients
+
+For a manual setup without the project CLI, build `go build -o bin/agent-whisper ./cmd/agent-whisper` (the same binary under its long name). Register a stdio MCP server in each client. Use the **same absolute space directory** and a **different agent label** for each. For clients that accept an `mcpServers` configuration, replace the example paths below:
+
+```json
+{
+  "mcpServers": {
+    "whisper": {
+      "command": "/absolute/path/to/agent-whisper/bin/agent-whisper",
+      "args": ["-space", "/absolute/private/path/acme", "-agent", "claude"]
+    }
+  }
+}
+```
+
+In the second client, change `claude` to `codex`. For a reviewer, use `cursor` and append `"-read-only"` to `args` after a writer has created the space. The clients must be able to access the same local directory. Use a different directory per project or audience.
+
+## Trust and storage
+
+This prototype is for **one trusted local user**. It writes entries and local drafts in plaintext to `context.sqlite` in the space directory. Keep it outside source control and synced folders. Neither entries nor drafts expire automatically. There is no secret filtering. Review direct writes in your MCP host; a connected model may receive anything it reads. To remove a disposable space, stop its clients and delete its dedicated directory. This cannot retract copies already read elsewhere.
+
+Every reader can see the whole space, including targeted handoffs. `-agent` is attribution, not authentication. `-read-only` limits that server process, not other filesystem access. There is no network listener or hosted service in this build.
+
+## Development
+
+```sh
+go test ./...
+go vet ./...
+```
+
+[MIT](LICENSE)

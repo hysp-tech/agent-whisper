@@ -1,0 +1,350 @@
+// Package project manages local onboarding. Only client configuration lives
+// in the checkout; project state is private to the current user.
+package project
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/hysp-tech/agent-whisper/internal/follow"
+	"github.com/hysp-tech/agent-whisper/internal/whisper"
+)
+
+type Project struct {
+	Root, Space, Binary string
+}
+
+// Resolve existing ancestors before comparing the private directory to the
+// checkout. The home (and even some of its parents) may not exist yet.
+func physicalPath(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if !errors.Is(err, os.ErrNotExist) || filepath.Dir(path) == path {
+		return resolved, err
+	}
+	parent, err := physicalPath(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(parent, filepath.Base(path)), nil
+}
+
+// Locate uses the physical directory, not a project name or a checkout-supplied
+// pointer. Init always targets the current directory, even in a nested project.
+func Locate(initialize bool) (Project, error) {
+	p, err := locate(initialize, false)
+	if err == nil && initialize {
+		err = p.initialize()
+	}
+	return p, err
+}
+
+func (p Project) initialize() error {
+	s, err := whisper.Open(p.Space, "local", false)
+	if err != nil {
+		return err
+	}
+	return s.Close()
+}
+
+// SetupTarget reuses the nearest space, or previews a new one at cwd. It
+// must not create directories or migrate the database before confirmation.
+func SetupTarget() (Project, error) { return locate(false, true) }
+
+func locate(initialize, setup bool) (Project, error) {
+	home := os.Getenv("AGENT_WHISPER_HOME")
+	if home == "" {
+		user, err := os.UserHomeDir()
+		if err != nil {
+			return Project{}, err
+		}
+		home = filepath.Join(user, ".agent-whisper")
+	}
+	if !filepath.IsAbs(home) {
+		return Project{}, errors.New("AGENT_WHISPER_HOME must be absolute")
+	}
+	home, err := physicalPath(filepath.Clean(home))
+	if err != nil {
+		return Project{}, err
+	}
+	bin, err := executable()
+	if err != nil {
+		return Project{}, err
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return Project{}, err
+	}
+	root, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return Project{}, err
+	}
+	var candidate Project
+	for {
+		space := filepath.Join(home, "projects", fmt.Sprintf("%x", sha256.Sum256([]byte(root))))
+		p := Project{Root: root, Space: space, Binary: bin}
+		if candidate.Root == "" {
+			candidate = p
+		}
+		_, err := os.Stat(filepath.Join(space, "context.sqlite"))
+		if initialize || (setup && (candidate.Root == root || err == nil)) {
+			if rel, err := filepath.Rel(root, space); err == nil && filepath.IsLocal(rel) {
+				return Project{}, errors.New("choose an AGENT_WHISPER_HOME outside the project")
+			}
+			if initialize {
+				return p, nil
+			}
+		}
+		if err == nil {
+			return p, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return Project{}, err
+		}
+		parent := filepath.Dir(root)
+		if parent == root {
+			if setup {
+				return candidate, nil
+			}
+			return Project{}, errors.New("no Whisper project found; run 'whisper init' at the project root")
+		}
+		root = parent
+	}
+}
+
+func executable() (string, error) {
+	bin, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(bin)
+}
+
+type Binding struct {
+	Thread    string   `json:"thread"`
+	Agents    []string `json:"agents"`
+	Automatic []string `json:"automatic,omitempty"`
+	AutoRoot  string   `json:"auto_root,omitempty"`
+}
+
+const bindingFile = "follow.json"
+
+func ReadBinding(space string) (Binding, error) {
+	e, err := read(filepath.Join(space, bindingFile))
+	if err != nil {
+		return Binding{}, err
+	}
+	return decodeBinding(e.before)
+}
+
+func decodeBinding(data []byte) (Binding, error) {
+	if data == nil {
+		return Binding{}, nil
+	}
+	var b Binding
+	if err := json.Unmarshal(data, &b); err != nil {
+		return Binding{}, err
+	}
+	if !whisper.ValidLabel(b.Thread) {
+		return Binding{}, errors.New("invalid follow thread")
+	}
+	if len(b.Agents) == 0 || (len(b.Automatic) > 0 && !filepath.IsAbs(b.AutoRoot)) {
+		return Binding{}, errors.New("invalid follow binding")
+	}
+	for _, list := range [][]string{b.Agents, b.Automatic} {
+		for i, agent := range list {
+			if (agent != "claude" && agent != "codex") || !slices.Contains(b.Agents, agent) || slices.Contains(list[:i], agent) {
+				return Binding{}, errors.New("invalid follow agents")
+			}
+		}
+	}
+	return b, nil
+}
+
+// Check on both prompt and Stop. Narrowing or removing the MCP entry must
+// also prevent a previously enabled hook from publishing a pending marker.
+func (b Binding) CanPublish(space, agent string) bool {
+	if !b.Auto(agent) {
+		return false
+	}
+	bin, err := executable()
+	if err != nil {
+		return false
+	}
+	p := Project{Root: b.AutoRoot, Space: space, Binary: bin}
+	for _, c := range clients {
+		if c.name == agent && c.hooks != "" {
+			_, access, err := p.server(c)
+			return err == nil && access == Writer
+		}
+	}
+	return false
+}
+
+func (b Binding) Auto(agent string) bool {
+	return b.ThreadFor(agent) != "" && slices.Contains(b.Automatic, agent)
+}
+
+func (b Binding) ThreadFor(agent string) string {
+	if slices.Contains(b.Agents, agent) {
+		return b.Thread
+	}
+	return ""
+}
+
+func (p Project) Unfollow() error {
+	err := os.Remove(filepath.Join(p.Space, bindingFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// Plan all hook edits first. A conflicting client file must not partially
+// activate a new binding. Installed hooks are inert until the last write.
+func (p Project) Follow(thread string, preview bool) ([]string, error) {
+	if !whisper.ValidLabel(thread) {
+		return nil, errors.New("invalid thread: use 1-64 lowercase letters, digits, dots, underscores or dashes; start with a letter or digit")
+	}
+	b := Binding{Thread: thread}
+	var edits []edit
+	for _, c := range clients {
+		if c.hooks == "" {
+			continue
+		}
+		_, state, err := p.server(c)
+		if err != nil {
+			return nil, err
+		}
+		if state == absent {
+			continue
+		}
+		if state == other {
+			return nil, fmt.Errorf("%s: existing whisper server does not match this installation", c.mcp)
+		}
+		e, err := p.managedHooks(c, b.Auto(c.name))
+		if err != nil {
+			return nil, err
+		}
+		edits = append(edits, e)
+		b.Agents = append(b.Agents, c.name)
+	}
+	if len(edits) == 0 {
+		return nil, errors.New("connect claude or codex first; Cursor and Gemini support MCP only")
+	}
+	if !preview {
+		for _, e := range edits {
+			if err := e.apply(); err != nil {
+				return nil, err
+			}
+		}
+		data, err := json.Marshal(b)
+		if err != nil {
+			return nil, err
+		}
+		if err := replace(filepath.Join(p.Space, bindingFile), data, 0600); err != nil {
+			return nil, err
+		}
+	}
+	var paths []string
+	for _, e := range edits {
+		paths = append(paths, e.path)
+	}
+	return paths, nil
+}
+
+func (p Project) Probe(agent string) (string, error) {
+	b, err := ReadBinding(p.Space)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range clients {
+		if c.name != agent || c.hooks == "" {
+			continue
+		}
+		e, err := p.managedHooks(c, b.Auto(c.name))
+		if err != nil {
+			return "", err
+		}
+		if b.ThreadFor(agent) == "" || e.after != nil {
+			return "", fmt.Errorf("no active managed hook for %s; connect and follow a thread first", agent)
+		}
+		return follow.ArmProbe(p.Space, agent, b.Thread)
+	}
+	return "", errors.New("probe requires claude or codex")
+}
+
+func (p Project) Status() (string, error) {
+	b, err := ReadBinding(p.Space)
+	if err != nil {
+		return "", err
+	}
+	var out strings.Builder
+	var head int64
+	if b.Thread != "" {
+		s, err := whisper.Open(p.Space, "local", true)
+		if err != nil {
+			return "", err
+		}
+		defer s.Close()
+		head, err = s.Head(context.Background(), b.Thread)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&out, "Thread: %s at r%d\n", b.Thread, head)
+	}
+	for _, c := range clients {
+		a, err := p.agentStatus(c, b)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&out, "%s: %s", c.name, a.Access)
+		if a.Thread != "" {
+			if !a.HookMissing {
+				mode := "incoming only"
+				if a.AutoBlocked {
+					mode = "automatic checkpoints blocked; check writer settings"
+				} else if a.Automatic {
+					mode = "automatic marked checkpoints"
+				}
+				fmt.Fprintf(&out, "; following %s (%s)", a.Thread, mode)
+				writeObservation(&out, a.Observation, head)
+			} else {
+				fmt.Fprint(&out, "; follow hook missing")
+			}
+		}
+		out.WriteByte('\n')
+	}
+	if b.Thread == "" {
+		out.WriteString("Follow: off\n")
+	} else {
+		out.WriteString("Hook output does not confirm model receipt. Try 'whisper probe claude' or 'whisper probe codex'.\n")
+	}
+	return out.String(), nil
+}
+
+func writeObservation(out *strings.Builder, o follow.Observation, head int64) {
+	if o.Checked == "" {
+		out.WriteString("\n  No timed prompt check recorded")
+		if o.HighestCursor.Valid {
+			fmt.Fprintf(out, "; highest saved cursor r%d", o.HighestCursor.Int64)
+		}
+	} else {
+		fmt.Fprintf(out, "\n  Last prompt check %s; that session at r%d", o.Checked, o.Seen)
+		if head > o.Seen {
+			fmt.Fprintf(out, " (%d pending)", head-o.Seen)
+		}
+		if o.Emitted != "" {
+			fmt.Fprintf(out, "\n  Last entries emitted: r%d–r%d at %s", o.First, o.Last, o.Emitted)
+		}
+	}
+	if o.Probe != "" {
+		fmt.Fprintf(out, "\n  Probe: %s", o.Probe)
+	}
+}

@@ -1,0 +1,148 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"strings"
+
+	"github.com/hysp-tech/agent-whisper/internal/desktop"
+	"github.com/hysp-tech/agent-whisper/internal/project"
+	"github.com/hysp-tech/agent-whisper/internal/whisper"
+)
+
+const projectUsage = `Project commands (run setup or init at the root):
+  whisper setup [-dry-run]                       Choose clients, preview changes and verify connections
+  whisper init                                   Create a private local space
+  whisper connect [-dry-run] [-read-only|-review-only] CLIENT
+                                                 Add project MCP config for claude, codex, cursor or gemini
+  whisper review [ID]                            List pending drafts or review one in the terminal
+  whisper desktop [THREAD|.]                     Assign work, track handoffs and review drafts (macOS)
+  whisper watch [-once] [-preview] [THREAD|.]    Monitor agents, entries, handoffs and reviews
+  whisper handoffs [-to AGENT] [-status STATE] [THREAD|.]
+                                                 List targeted handoffs and their reported status
+  whisper follow [-dry-run] [THREAD|.]           Set Claude Code and Codex to incoming only (. = main)
+  whisper unfollow                               Pause all managed hooks; leave MCP connected
+  whisper probe CLIENT                           Test the next managed prompt in claude or codex
+  whisper doctor                                 Test project MCP tools and check prompt hook activity
+  whisper status                                 Show configuration and observed prompt checks`
+
+func runProject(args []string) error {
+	name := args[0]
+	fs := flag.NewFlagSet("whisper "+name, flag.ExitOnError)
+	fs.Usage = func() { fmt.Fprintln(fs.Output(), projectUsage); fs.PrintDefaults() }
+	var readOnly, reviewOnly, preview, once, showText bool
+	var minArgs, maxArgs int
+	var query whisper.HandoffQuery
+	switch name {
+	case "setup":
+		fs.BoolVar(&preview, "dry-run", false, "preview recommended settings without writing or launching servers")
+	case "review", "desktop":
+		maxArgs = 1
+	case "handoffs":
+		fs.StringVar(&query.To, "to", "", "filter by recipient label")
+		fs.StringVar(&query.Status, "status", "", "filter by pending, accepted, declined or completed")
+		maxArgs = 1
+	case "watch":
+		fs.BoolVar(&once, "once", false, "print one plain-text snapshot and exit")
+		fs.BoolVar(&showText, "preview", false, "include short excerpts of published entries (never draft bodies)")
+		maxArgs = 1
+	case "probe":
+		minArgs, maxArgs = 1, 1
+	case "connect":
+		fs.BoolVar(&readOnly, "read-only", false, "omit proposal and publish tools")
+		fs.BoolVar(&reviewOnly, "review-only", false, "allow proposals instead of direct publishing")
+		minArgs = 1
+		fallthrough
+	case "follow":
+		fs.BoolVar(&preview, "dry-run", false, "show target files without writing changes")
+		maxArgs = 1
+	case "init", "status", "doctor", "unfollow":
+	default:
+		return fmt.Errorf("unknown command %q; see -help", name)
+	}
+	fs.Parse(args[1:])
+	if fs.NArg() < minArgs || fs.NArg() > maxArgs {
+		return errors.New(projectUsage)
+	}
+	if name == "setup" {
+		return runSetup(preview)
+	}
+	p, err := project.Locate(name == "init")
+	if err != nil {
+		return err
+	}
+	switch name {
+	case "handoffs":
+		query.Thread = fs.Arg(0)
+		return runHandoffs(p, query)
+	case "desktop":
+		return desktop.Run(p, fs.Arg(0))
+	case "watch":
+		return runWatch(p, fs.Arg(0), once, showText)
+	case "review":
+		return runReview(p, fs.Arg(0))
+	case "probe":
+		code, err := p.Probe(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Expected code: %s (next %s prompt in this project, within 5 minutes).\n", code, fs.Arg(0))
+		fmt.Println(`Without pasting the code, ask: "Without using any tools, what Agent Whisper probe code came with this prompt? Reply with the code or NONE."`)
+		fmt.Println("Compare the answer here, then run whisper status. Nothing was published.")
+	case "doctor":
+		report, err := p.Doctor(context.Background())
+		fmt.Print(report)
+		return err
+	case "init", "status":
+		fmt.Printf("Project: %s\nSpace: %s\n", p.Root, p.Space)
+		if name == "init" {
+			fmt.Println("Ready. Next: whisper connect [-dry-run] <claude|codex|cursor|gemini>")
+			return nil
+		}
+		status, err := p.Status()
+		if err != nil {
+			return err
+		}
+		fmt.Print(status)
+	case "connect":
+		access := project.Writer
+		switch {
+		case readOnly && reviewOnly:
+			return errors.New("choose either -read-only or -review-only")
+		case readOnly:
+			access = project.Reader
+		case reviewOnly:
+			access = project.ReviewOnly
+		}
+		msg, err := p.Connect(fs.Arg(0), access, preview)
+		if err != nil {
+			return err
+		}
+		fmt.Println(msg)
+	case "follow":
+		thread := fs.Arg(0)
+		if fs.NArg() == 0 || thread == "." {
+			thread = "main"
+		}
+		paths, err := p.Follow(thread, preview)
+		if err != nil {
+			return err
+		}
+		action := "Following"
+		if preview {
+			action = "Would follow"
+		}
+		fmt.Printf("%s %s (incoming only) via:\n  %s\n", action, thread, strings.Join(paths, "\n  "))
+		if !preview {
+			fmt.Println("Review and enable the prompt hooks in your clients.")
+		}
+	case "unfollow":
+		if err := p.Unfollow(); err != nil {
+			return err
+		}
+		fmt.Println("Follow off. Managed hooks are idle; MCP configuration is unchanged.")
+	}
+	return nil
+}

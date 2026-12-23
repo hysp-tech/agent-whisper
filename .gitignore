@@ -1,0 +1,11 @@
+/agent-whisper
+/bin/
+*.sqlite*
+
+# Project integrations contain local paths and host approvals.
+/.mcp.json
+/.claude/settings.local.json
+/.codex/config.toml
+/.codex/hooks.json
+/.cursor/mcp.json
+/.gemini/settings.json

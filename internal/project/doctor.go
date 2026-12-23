@@ -1,0 +1,165 @@
+package project
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/hysp-tech/agent-whisper/internal/follow"
+	"github.com/hysp-tech/agent-whisper/internal/whisper"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// Doctor tests this installation, not an agent's running session. Never execute
+// a command from the checkout or trigger a prompt hook to test it.
+func (p Project) Doctor(ctx context.Context) (string, error) {
+	return p.doctor(ctx, clients)
+}
+
+func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
+	var out strings.Builder
+	fmt.Fprintf(&out, "Project: %q\nBinary: %q\n", p.Root, p.Binary)
+	failed := false
+	fail := func(format string, args ...any) {
+		failed = true
+		fmt.Fprintf(&out, "ERROR: "+format+"\n", args...)
+	}
+	b, bindingErr := ReadBinding(p.Space)
+	if bindingErr != nil {
+		fail("cannot read follow.json; check the binding or rerun 'whisper follow THREAD'")
+	}
+	thread := b.Thread
+	if thread == "" {
+		thread = "main"
+	}
+	// Check both tables before starting a writer, whose normal startup would
+	// otherwise create a missing table and hide the storage problem.
+	s, err := whisper.Open(p.Space, "local", true)
+	if err != nil {
+		return out.String(), fmt.Errorf("cannot read context.sqlite: %w", err)
+	}
+	defer s.Close()
+	head, err := s.Head(ctx, thread)
+	if err != nil {
+		return out.String(), fmt.Errorf("cannot read thread revision: %w", err)
+	}
+	count, err := s.DraftCount(ctx)
+	if err != nil {
+		return out.String(), fmt.Errorf("cannot read drafts; check the space or run 'whisper init' at the project root to initialize missing tables: %w", err)
+	}
+	fmt.Fprintf(&out, "Storage: readable | %s at r%d | pending drafts: %d\n\nMCP (fresh stdio servers)\n", thread, head, count)
+	configured := 0
+	writers := make(map[string]bool)
+	for _, c := range targets {
+		if c.name == "desktop" {
+			fmt.Fprintf(&out, "desktop (global %q): ", c.mcp)
+		} else {
+			fmt.Fprintf(&out, "%s (%s): ", c.name, c.mcp)
+		}
+		_, access, err := p.server(c)
+		switch {
+		case err != nil:
+			fail("cannot parse or safely read client settings; check %q", c.mcp)
+		case access == other:
+			fail("configuration differs; check binary, space and permissions. Not started.")
+		case access == absent && b.ThreadFor(c.name) != "":
+			fail("Follow is active but the MCP entry is missing; review settings before reconnecting")
+		case access == absent:
+			fmt.Fprintf(&out, "not configured; optional: whisper connect %s\n", c.name)
+		default:
+			configured++
+			writers[c.name] = access == Writer
+			tools, err := p.checkTools(ctx, c, access)
+			if err != nil {
+				fail("%s: %v", access, err)
+			} else {
+				fmt.Fprintf(&out, "%s | %s\n", access, strings.Join(tools, ", "))
+			}
+		}
+	}
+	if configured == 0 && !failed {
+		fail("no project servers configured; choose a client with 'whisper connect CLIENT'")
+	}
+	out.WriteString("\nPrompt hooks (recorded activity only)\n")
+	if bindingErr != nil {
+		out.WriteString("Follow: unknown (invalid binding)\n")
+	} else if b.Thread == "" {
+		out.WriteString("Follow: off (optional)\n")
+	}
+	for _, c := range targets {
+		if c.hooks == "" || b.ThreadFor(c.name) == "" {
+			continue
+		}
+		fmt.Fprintf(&out, "%s (%s): ", c.name, c.hooks)
+		if b.Auto(c.name) && (!writers[c.name] || b.AutoRoot != p.Root) {
+			fail("automatic checkpoints require matching writer settings; run 'whisper setup' and select receive or off")
+			continue
+		}
+		e, err := p.managedHooks(c, b.Auto(c.name))
+		if err != nil || e.after != nil {
+			fail("missing or conflicting hook; review settings before running 'whisper follow %s'", thread)
+			continue
+		}
+		o, err := follow.Inspect(p.Space, c.name, thread)
+		if err != nil {
+			fail("cannot read follow.sqlite")
+			continue
+		}
+		fmt.Fprintf(&out, "following %s", thread)
+		if b.Auto(c.name) {
+			out.WriteString("; automatic marked checkpoints ON")
+		}
+		writeObservation(&out, o, head)
+		out.WriteByte('\n')
+		if o.Probe == "pending" {
+			fmt.Fprintf(&out, "  Ask %s for the probe code without tools before it expires.\n", c.name)
+		} else if o.Checked == "" {
+			fmt.Fprintf(&out, "  Check hook approval, then test with 'whisper probe %s'.\n", c.name)
+		} else if o.Probe == "expired" || o.Probe == "output unconfirmed" {
+			fmt.Fprintf(&out, "  To verify model receipt, repeat 'whisper probe %s'.\n", c.name)
+		}
+	}
+	out.WriteString("\nRunning sessions were not inspected. Hook output does not confirm model receipt.\n")
+	out.WriteString("Missing tools? Open this exact folder in a local session, review the server and restart the client.\n")
+	if failed {
+		return out.String(), errors.New("one or more project checks failed")
+	}
+	return out.String(), nil
+}
+
+func (p Project) checkTools(ctx context.Context, c client, access Access) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, p.Binary, p.serverArgs(c, access)...)
+	cmd.Dir = p.Root
+	client := mcp.NewClient(&mcp.Implementation{Name: "whisper-doctor", Version: "1"}, nil)
+	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("stdio initialization failed; check executable and space permissions: %w", err)
+	}
+	defer session.Close()
+	var actual []string
+	for tool, err := range session.Tools(ctx, nil) {
+		if err != nil {
+			return nil, fmt.Errorf("tools/list failed: %w", err)
+		}
+		actual = append(actual, tool.Name)
+	}
+	slices.Sort(actual)
+	expected := []string{"whisper_find", "whisper_handoffs", "whisper_resume"}
+	if access != Reader {
+		expected = append(expected, "whisper_propose")
+	}
+	if access == Writer {
+		expected = append(expected, "whisper_publish")
+	}
+	slices.Sort(expected)
+	if !slices.Equal(actual, expected) {
+		return nil, fmt.Errorf("unexpected tools: got %q, expected %q", actual, expected)
+	}
+	return actual, nil
+}
