@@ -26,7 +26,7 @@ import (
 
 // AppKit must run on the startup thread. Leave MCP, hooks and the CLI alone.
 func init() {
-	if len(os.Args) > 1 && os.Args[1] == "desktop" {
+	if LaunchedAsApp() || (len(os.Args) > 1 && os.Args[1] == "desktop") {
 		runtime.LockOSThread()
 	}
 }
@@ -51,6 +51,7 @@ func Run(p project.Project, thread string) error {
 	page := strings.NewReplacer("__NONCE__", rand.Text(), "__CSS__", css, "__JS__", js).Replace(html)
 	body := C.CString(page)
 	defer C.free(unsafe.Pointer(body))
+	applyDockIcon()
 	C.showDashboard(C.uintptr_t(h), body)
 	return nil
 }

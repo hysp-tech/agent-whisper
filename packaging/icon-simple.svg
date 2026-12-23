@@ -1,0 +1,48 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <!--
+    Agent Whisper desktop icon, Simple theme.
+    Light, quiet tile. Same ghost and whisper marks, no HUD glow.
+  -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7f5f1"/>
+      <stop offset="1" stop-color="#e7e2d8"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a4150"/>
+      <stop offset="1" stop-color="#232833"/>
+    </linearGradient>
+    <clipPath id="tile">
+      <rect x="100" y="100" width="824" height="824" rx="185" ry="185"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <g transform="translate(100 100) scale(0.8046875)">
+      <rect width="1024" height="1024" fill="url(#bg)"/>
+      <ellipse cx="512" cy="844" rx="236" ry="42" fill="#cfc8bb" opacity="0.7"/>
+
+      <path d="M272 500
+               A240 240 0 0 1 752 500
+               L752 760
+               a48 48 0 0 1 -96 0
+               a48 48 0 0 0 -96 0
+               a48 48 0 0 1 -96 0
+               a48 48 0 0 0 -96 0
+               a48 48 0 0 1 -96 0
+               Z"
+            fill="url(#body)"/>
+
+      <rect x="410" y="438" width="52" height="90" rx="26" fill="#f7f5f1"/>
+      <rect x="562" y="438" width="52" height="90" rx="26" fill="#f7f5f1"/>
+
+      <path d="M792 248 q10 44 54 54 q-44 10 -54 54 q-10 -44 -54 -54 q44 -10 54 -54 Z"
+            fill="#8b8478" opacity="0.9"/>
+      <path d="M848 372 q6 26 32 32 q-26 6 -32 32 q-6 -26 -32 -32 q26 -6 32 -32 Z"
+            fill="#8b8478" opacity="0.55"/>
+
+      <path d="M778 560 q42 28 42 78" fill="none" stroke="#5c564c" stroke-width="18" stroke-linecap="round" opacity="0.85"/>
+      <path d="M812 536 q62 42 62 112" fill="none" stroke="#8b8478" stroke-width="16" stroke-linecap="round" opacity="0.5"/>
+    </g>
+  </g>
+</svg>

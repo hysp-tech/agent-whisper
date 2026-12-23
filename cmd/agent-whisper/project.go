@@ -72,6 +72,13 @@ func runProject(args []string) error {
 	if name == "setup" {
 		return runSetup(preview)
 	}
+	if name == "desktop" {
+		p, err := desktop.OpenProject()
+		if err != nil {
+			return err
+		}
+		return desktop.Run(p, fs.Arg(0))
+	}
 	p, err := project.Locate(name == "init")
 	if err != nil {
 		return err
@@ -80,8 +87,6 @@ func runProject(args []string) error {
 	case "handoffs":
 		query.Thread = fs.Arg(0)
 		return runHandoffs(p, query)
-	case "desktop":
-		return desktop.Run(p, fs.Arg(0))
 	case "watch":
 		return runWatch(p, fs.Arg(0), once, showText)
 	case "review":

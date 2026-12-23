@@ -62,6 +62,7 @@ void showDashboard(uintptr_t session, const char *html) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        NSImage *icon = NSApp.applicationIconImage;
         NSMenu *bar = [[NSMenu alloc] init];
         NSMenu *app = submenu(bar, @"Agent Whisper");
         [app addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
@@ -95,6 +96,9 @@ void showDashboard(uintptr_t session, const char *html) {
         window.contentView = view;
         [view loadHTMLString:[NSString stringWithUTF8String:html] baseURL:nil];
         [window center];
+        if (icon != nil) {
+            NSApp.applicationIconImage = icon;
+        }
         [window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
         [NSApp run];
