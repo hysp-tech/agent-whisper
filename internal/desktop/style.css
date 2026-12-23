@@ -293,6 +293,9 @@ dialog footer { flex:none; padding:14px 24px; border-top:1px solid var(--line) }
 #connectionRoot { font-weight:600 }
 #clients { margin:18px 0 14px }
 #clients h2 { margin:18px 0 4px }
+#clients .doctor { color:var(--violet); background:var(--tint); border-color:transparent; padding:6px 14px; font-weight:620; letter-spacing:normal; text-transform:none }
+#clients .doctor:hover { background:#ded6ff }
+#doctorChecks { margin-bottom:14px }
 .client { padding:14px 0; border-bottom:1px solid var(--line); gap:12px }
 .client .info { flex:1; min-width:0 }
 .client .info .row { flex-wrap:wrap; gap:6px }

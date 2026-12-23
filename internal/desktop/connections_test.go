@@ -1,9 +1,11 @@
 package desktop
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,5 +88,92 @@ func TestProjectConnection(t *testing.T) {
 	}
 	if _, err := s.project.TestConnection(ctx, "codex"); err == nil {
 		t.Fatal("tested unknown server")
+	}
+}
+
+func TestProjectDoctor(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "ghostplex")
+	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/ghostplex").CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+	s, _ := fixture(t)
+	s.project.Binary = bin
+	ctx := t.Context()
+	preview := func() *connectionPreview {
+		t.Helper()
+		data, err := s.handle(ctx, request{Action: "previewDoctor"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data.(*connectionPreview)
+	}
+	if p := preview(); p.Token != "" || s.connection != nil {
+		t.Fatal("offered to connect absent clients")
+	}
+	old := s.project
+	old.Binary = filepath.Join(t.TempDir(), "whisper")
+	if _, err := old.Connect("claude", project.Writer, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Connect("gemini", project.ReviewOnly, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Follow("work", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{".mcp.json", ".gemini/settings.json"} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, bytes.Replace(data, []byte(`"ghostplex":`), []byte(`"whisper":`), 1), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(".cursor", 0700); err != nil {
+		t.Fatal(err)
+	}
+	const custom = `{"mcpServers":{"ghostplex":{"command":"private-custom-command"}}}`
+	if err := os.WriteFile(".cursor/mcp.json", []byte(custom), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := preview()
+	if p.Token == "" || p.Confirmation != "" || !strings.Contains(p.Preview, "settings.local.json") || strings.Contains(p.Preview, "private-custom-command") {
+		t.Fatal(p)
+	}
+	s.handle(ctx, request{Action: "cancelConnection"})
+	if _, err := s.applyConnection(ctx, p.Token, ""); err == nil {
+		t.Fatal("applied cancelled preview")
+	}
+	p = preview()
+	report, err := s.applyConnection(ctx, p.Token, "")
+	if err != nil || !strings.Contains(report, "following work") || !strings.Contains(report, "ghostplex_publish") || strings.Contains(report, "cursor") {
+		t.Fatal(report, err)
+	}
+	if _, err := s.applyConnection(ctx, p.Token, ""); err == nil {
+		t.Fatal("replayed preview")
+	}
+	if b, err := os.ReadFile(".cursor/mcp.json"); err != nil || string(b) != custom {
+		t.Fatal("changed custom settings")
+	}
+	if err := os.Remove(".claude/settings.local.json"); err != nil {
+		t.Fatal(err)
+	}
+	p = preview()
+	if p.Token == "" || strings.Contains(p.Preview, ".mcp.json") {
+		t.Fatal("expected hook-only repair", p)
+	}
+	if _, err := s.applyConnection(ctx, p.Token, ""); err != nil {
+		t.Fatal(err)
+	}
+	p = preview()
+	if p.Token != "" {
+		t.Fatal("repairs not idempotent", p)
+	}
+	for _, c := range p.Checks {
+		want := map[string]string{"claude": "Verified", "codex": "Not connected", "cursor": "Review", "gemini": "Verified"}
+		if c.Status != want[c.Name] || (c.Name == "claude" && !strings.Contains(c.Detail, "7 local tools")) || (c.Name == "gemini" && !strings.Contains(c.Detail, "6 local tools")) {
+			t.Fatal(c)
+		}
 	}
 }

@@ -186,3 +186,35 @@ func (e *config) encodeJSON() error {
 	e.after = append(data, '\n')
 	return nil
 }
+
+// Check the entire preview before the first write. If a later write fails,
+// undo only files that still match what we wrote, in reverse order.
+func applyWithRollback(edits []edit) error {
+	for _, e := range edits {
+		if err := e.check(); err != nil {
+			return err
+		}
+	}
+	for i, e := range edits {
+		if err := e.apply(); err != nil {
+			for j := i - 1; j >= 0; j-- {
+				undo := edits[j]
+				if undo.after == nil {
+					continue
+				}
+				undo.before, undo.after = undo.after, undo.before
+				var rollback error
+				if undo.after != nil {
+					rollback = undo.apply()
+				} else if rollback = undo.check(); rollback == nil {
+					rollback = os.Remove(undo.path)
+				}
+				if rollback != nil {
+					err = errors.Join(err, fmt.Errorf("manual rollback needed: %w", rollback))
+				}
+			}
+			return err
+		}
+	}
+	return nil
+}

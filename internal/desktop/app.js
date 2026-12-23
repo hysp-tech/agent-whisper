@@ -985,21 +985,22 @@ function clients(v) {
     const chat = name === 'desktop';
     const a = chat ? null : v.Agents?.find(a => a.Name === name);
     const access = chat ? v.ChatAccess : a?.MCP;
-    return {name,label,global:chat || name === 'muse',access,connected:!!permissions[access],last:chat ? v.ChatLastCall : a?.LastCall,agent:a};
+    return {name,label,global:chat || name === 'muse',access,upgrade:access === 'Agent Whisper',connected:!!permissions[access],last:chat ? v.ChatLastCall : a?.LastCall,agent:a};
   });
 }
 function clientRow(client) {
-  const {name,label,global,access,connected,last,agent} = client;
+  const {name,label,global,access,upgrade,connected,last,agent} = client;
   const row = el('div','client row'), info = el('div','info'), heading = el('div','row'), actions = el('div','actions row');
   const conflict = access === 'other configuration';
-  const status = permissions[access] || (conflict ? 'Check settings' : global ? 'Not set up here' : 'Not connected');
-  heading.append(el('strong','',label),el('span','tag '+(connected ? 'completed' : conflict ? 'pending' : 'neutral'),status));
+  const status = permissions[access] || (upgrade ? 'Agent Whisper' : conflict ? 'Check settings' : global ? 'Not set up here' : 'Not connected');
+  heading.append(el('strong','',label),el('span','tag '+(conflict || upgrade || agent?.HookMissing ? 'pending' : connected ? 'completed' : 'neutral'),status));
   info.append(heading);
   if (connected) {
     const shared = name === 'claude' || name === 'desktop';
     const activity = access === 'MCP read-only' ? 'Calls not recorded' :
       (shared ? 'Last Claude call' : 'Last call') + ': ' + (last ? stamp(last) : 'none recorded');
     info.append(el('small','',activity + (agent?.Thread ? ` · Follow #${agent.Thread}` : '')));
+    if (agent?.HookMissing) info.append(el('small','failed','Missing Follow hook. Use Doctor to check it.'));
     if (!global && access === 'MCP read-only') info.append(el('small','','For draft replies, remove this project’s GhostPlex entry and reconnect with draft access.'));
     const result = el('div');
     result.setAttribute('role','status');
@@ -1020,15 +1021,12 @@ function clientRow(client) {
     info.append(result);
     actions.append(test);
   }
-  if (conflict) {
-    const check = global ? `Check the GhostPlex entry in ${label} settings. Different projects can’t share this entry.` : 'Run ghostplex doctor to check this project’s settings.';
-    info.append(el('small','failed',`${check} Upgrading from Agent Whisper? Preview with ghostplex migrate ${name} in Terminal.`));
-  }
+  if (upgrade) info.append(el('small','','Upgrade this project’s existing connection without changing access.'));
+  if (conflict && global) info.append(el('small','failed',`Check the GhostPlex entry in ${label} settings. Different projects can’t share this entry. Upgrading from Agent Whisper? Preview with ghostplex migrate ${name} in Terminal.`));
   const repair = (global && conflict) || agent?.HookMissing || (agent?.Thread && !connected);
   const manual = repair && !global && (agent.Automatic || agent.Pickup || access === 'MCP read/write');
-  if (manual) info.append(el('small','failed','Check Follow in ghostplex setup.'));
-  else if (global || (!conflict && (!connected || repair))) {
-    actions.append(button(repair ? 'Repair…' : connected ? 'Manage…' : 'Connect…',() => configure(client), connected ? '' : 'primary'));
+  if (global || (!manual && !conflict && (!connected || repair))) {
+    actions.append(button(upgrade ? 'Upgrade…' : repair ? 'Repair…' : connected ? 'Manage…' : 'Connect…',() => configure(client), connected ? '' : 'primary'));
   }
   row.append(avatar(name),info,actions);
   return row;
@@ -1057,17 +1055,20 @@ function resetConnection() {
   connectionPlan = null;
   $('globalCode').value = $('connectionResult').textContent = $('connectionPreview').textContent = '';
   $('globalApproval').hidden = $('connectionDetails').hidden = true;
+  $('doctorChecks').hidden = true;
   $('connectionResult').className = '';
-  $('connectionNext').textContent = 'Preview connection';
+  $('connectionNext').textContent = selectedClient?.upgrade ? 'Preview upgrade' : 'Preview connection';
   $('connectionNext').disabled = false;
   $('modeHint').textContent = $('connectionMode').value === 'review' ? 'Can read published threads and propose drafts. Only you can publish those drafts.' : 'Can read all published threads, but can’t draft replies to handoffs.';
 }
-function connectionPage(client) {
+function connectionPage(client, doctor = false) {
+  const list = !client && !doctor;
   selectedClient = client;
   resetConnection();
-  $('connectionTitle').replaceChildren(...(client ? [avatar(client.name),client.label] : ['Connections']));
-  $('connectionList').hidden = $('connectionRefresh').hidden = !!client;
-  $('connectionForm').hidden = $('connectionOptions').hidden = $('connectionBack').hidden = $('connectionNext').hidden = !client;
+  $('connectionTitle').replaceChildren(...(client ? [avatar(client.name),client.label] : [doctor ? 'Project Doctor' : 'Connections']));
+  $('connectionList').hidden = $('connectionRefresh').hidden = !list;
+  $('connectionForm').hidden = $('connectionBack').hidden = list;
+  $('connectionOptions').hidden = $('connectionNext').hidden = !client;
   $('connectionCancel').textContent = client ? 'Cancel' : 'Done';
   $('connectionDialog').querySelector('.scroll').scrollTop = 0;
 }
@@ -1081,7 +1082,55 @@ function configure(client, replies = false) {
   $('connectionScope').textContent = literal((client.name === 'muse' ? 'Global access · Muse Code sessions in any project can read every published thread here. This does not connect the Muse app.' :
     global ? 'Global access · All Claude Desktop chats, even unrelated ones, can read every published thread in this project. Drafts share the claude inbox with Claude Code.' :
     'Project access · ' + (agent?.Thread ? `Restore Follow for #${agent.Thread}.` : 'No Follow hooks or automatic publishing.')) + ' Project: ' + state.Root);
-  $('connectionMode').focus();
+  $('connectionAccess').hidden = client.upgrade;
+  if (client.upgrade) {
+    $('connectionResult').textContent = 'Your access stays the same. To change it after upgrading, choose Manage.';
+    $('connectionNext').focus();
+  } else $('connectionMode').focus();
+}
+function showChecks(checks, applied = false) {
+  const colors = {Verified:'completed',Repaired:'completed',Repair:'kind',Review:'pending'};
+  $('doctorChecks').replaceChildren(...checks.map(({Name,Status,Action,Detail}) => {
+    if (applied && Status === 'Repair') Status = 'Repaired';
+    const row = el('div','client row'), info = el('div','info');
+    info.append(el('strong','',clientNames[Name]));
+    if (!applied && Action) info.append(el('small','',Action));
+    info.append(el('small','',Detail));
+    row.append(avatar(Name),info,el('span','tag '+(colors[Status] || 'neutral'),Status));
+    return row;
+  }));
+  $('doctorChecks').hidden = false;
+  return checks.some(c => c.Status === 'Review') ? ' Items marked Review need a manual check.' : '';
+}
+async function projectDoctor() {
+  if (busy) return;
+  busy = true;
+  connectionPage(null,true);
+  $('connectionResult').textContent = 'Checking project connections and Follow hooks…';
+  try {
+    const plan = await call('previewDoctor');
+    const manual = showChecks(plan.Checks);
+    const count = plan.Checks.filter(c => c.Status === 'Repair').length;
+    if (plan.Token) {
+      connectionPlan = plan;
+      $('connectionResult').textContent = `${count} ${count === 1 ? 'connection can' : 'connections can'} be repaired. Quit the affected clients first. Access levels and global settings stay unchanged.` + manual;
+      $('connectionSummary').textContent = 'Review files and executable';
+      $('connectionPreview').textContent = literal(plan.Preview.trim());
+      $('connectionDetails').hidden = $('connectionDetails').open = false;
+      $('connectionNext').textContent = 'Fix all & verify';
+      $('connectionNext').hidden = false;
+      $('connectionCancel').textContent = 'Cancel';
+    } else {
+      $('connectionResult').textContent = manual ? 'No safe automatic repairs.' + manual :
+        plan.Checks.some(c => c.Status === 'Verified') ? 'All configured project connections passed local checks.' : 'No project connections yet. Choose Connect in Connections to add one.';
+    }
+  } catch (e) {
+    $('connectionResult').className = 'failed';
+    $('connectionResult').textContent = literal(e.message);
+  } finally {
+    busy = false;
+    $('connectionBack').focus();
+  }
 }
 async function openConnections(forChat = false) {
   if (busy) return;
@@ -1091,9 +1140,11 @@ async function openConnections(forChat = false) {
   connectionPage(null);
   $('connectionRoot').textContent = literal(state.Root);
   const list = clients(state);
+  const projectHeading = el('h2','row','This project');
+  projectHeading.append(button('Doctor',projectDoctor,'end doctor'));
   $('clients').replaceChildren(el('h2','','Manual · this project'),museAppRow(state.MuseApp),
     el('h2','','Global · all sessions'),...list.filter(c => c.global).map(clientRow),
-    el('h2','','This project'),...list.filter(c => !c.global).map(clientRow));
+    projectHeading,el('small','','Doctor checks project connections and previews safe repairs before changing any files.'),...list.filter(c => !c.global).map(clientRow));
   if (!$('connectionDialog').open) $('connectionDialog').showModal();
   if (forChat && state.ChatAccess !== 'other configuration') configure(list.find(c => c.name === 'desktop'),true);
 }
@@ -1108,24 +1159,27 @@ $('connectionMode').onchange = resetConnection;
 $('globalCode').oninput = () => { $('connectionNext').disabled = busy || $('globalCode').value !== connectionPlan?.Confirmation; };
 $('connectionNext').onclick = async e => {
   if (busy || e.detail > 1 || $('connectionNext').disabled) return;
-  const {name,global,connected,label} = selectedClient;
+  const {name,global,connected,label,upgrade} = selectedClient || {};
   busy = $('connectionMode').disabled = $('connectionNext').disabled = true;
   try {
     if (!connectionPlan) {
-      connectionPlan = await call('previewConnection',{Client:name,Mode:$('connectionMode').value});
+      connectionPlan = await call('previewConnection',{Client:name,Mode:upgrade ? 'upgrade' : $('connectionMode').value});
       $('connectionResult').className = '';
-      $('connectionResult').textContent = 'Review the changes before connecting.';
+      $('connectionResult').textContent = upgrade
+        ? (name === 'desktop' ? 'Quit Claude with ⌘Q before upgrading.' : 'Close Muse Code sessions before upgrading.') + ' Review the change below.'
+        : 'Review the changes before connecting.';
       $('connectionSummary').textContent = 'Files, executable and permissions';
       $('connectionPreview').textContent = literal(connectionPlan.Preview.trim());
       $('connectionDetails').hidden = false;
       $('connectionDetails').open = true;
       $('globalApproval').hidden = !connectionPlan.Confirmation;
       $('globalPhrase').textContent = connectionPlan.Confirmation;
-      $('connectionNext').textContent = 'Connect & verify';
+      $('connectionNext').textContent = upgrade ? 'Upgrade & verify' : 'Connect & verify';
       if (connectionPlan.Confirmation) $('globalCode').focus();
       else $('connectionBack').focus();
     } else {
-      $('connectionResult').textContent = 'Verifying the local GhostPlex server…';
+      const checks = connectionPlan.Checks;
+      $('connectionResult').textContent = checks ? 'Repairing and verifying project connections…' : 'Verifying the local GhostPlex server…';
       const report = await call('applyConnection',{Token:connectionPlan.Token,Code:$('globalCode').value});
       connectionPlan = null;
       $('connectionOptions').hidden = $('connectionNext').hidden = $('globalApproval').hidden = true;
@@ -1133,14 +1187,22 @@ $('connectionNext').onclick = async e => {
       $('connectionSummary').textContent = 'Verified tools and connection details';
       $('connectionDetails').open = false;
       $('connectionPreview').textContent = literal(report.trim());
-      const restart = name === 'muse' ? 'Start a new Muse Code session and check /mcp for ghostplex.' :
-        global ? 'Quit Claude with ⌘Q, reopen it and start a new Chat.' : `Reopen this project in ${label} and enable the GhostPlex server.`;
-      $('connectionResult').textContent = `GhostPlex verified locally. ${restart} Try this:\n\nCall ghostplex_resume on thread "${state.Thread}" and tell me the latest revision. Don’t publish or change anything.`;
+      if (checks) {
+        $('connectionResult').textContent = 'Repairs verified locally. Reopen the affected clients and approve the GhostPlex server and hooks.' + showChecks(checks,true);
+      } else {
+        const restart = name === 'muse' ? 'Start a new Muse Code session and check /mcp for ghostplex.' :
+          global ? (upgrade ? 'Reopen Claude, review the GhostPlex server and start a new Chat.' : 'Quit Claude with ⌘Q, reopen it and start a new Chat.') : `Reopen this project in ${label} and enable the GhostPlex server.`;
+        $('connectionResult').textContent = `GhostPlex verified locally. ${restart} Try this:\n\nCall ghostplex_resume on thread "${state.Thread}" and tell me the latest revision. Don’t publish or change anything.`;
+      }
       $('connectionDialog').querySelector('.scroll').scrollTop = 0;
       await refresh();
     }
   } catch (e) {
     resetConnection();
+    if (!selectedClient) {
+      $('connectionNext').hidden = true;
+      $('connectionCancel').textContent = 'Done';
+    }
     $('connectionResult').className = 'failed';
     $('connectionResult').textContent = literal(e.message);
   } finally {

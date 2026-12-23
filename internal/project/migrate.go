@@ -22,6 +22,35 @@ func isLegacyServer(spec object) bool {
 	return false
 }
 
+// Match only the old generated entry for this space. Never use the command
+// from a profile to launch a process, even for verification.
+func (p Project) legacyConnection(c client, cfg config) (Project, Access, bool) {
+	if _, present := cfg.section["ghostplex"]; present {
+		return Project{}, "", false
+	}
+	legacy := cfg.section["whisper"]
+	spec, _ := legacy.(object)
+	command, _ := spec["command"].(string)
+	old := p
+	old.Binary = command
+	mode := old.access(c, legacy)
+	base := strings.TrimSuffix(filepath.Base(command), ".exe")
+	if !filepath.IsAbs(command) || (base != "whisper" && base != "agent-whisper") || mode == other || (isGlobal(c.name) && mode == Writer) || strings.Contains(p.Binary+p.Space, "${") {
+		return Project{}, "", false
+	}
+	return old, mode, true
+}
+
+func (p Project) renameLegacy(c client, cfg *config, mode Access) error {
+	spec, _ := cfg.section["whisper"].(object)
+	delete(cfg.section, "whisper")
+	cfg.section["ghostplex"] = p.spec(c, mode)
+	if c.name == "codex" {
+		return renameTOML(cfg, spec, p.spec(c, mode))
+	}
+	return cfg.encodeJSON()
+}
+
 // Migrate switches one managed client in place. Never execute a legacy command,
 // create a grant, transfer host approvals or move the underlying space.
 func (p Project) Migrate(name string, apply bool) (string, error) {
@@ -30,44 +59,31 @@ func (p Project) Migrate(name string, apply bool) (string, error) {
 		return "", err
 	}
 	if isGlobal(name) {
-		receipt, err := read(p.globalReceipt(name))
-		if err != nil || string(receipt.before) != c.mcp {
-			return "", errors.New("no matching global setup receipt for this space; review global settings manually")
+		if _, err := p.migrationReceipt(c); err != nil {
+			return "", err
 		}
 	}
 	cfg, err := p.serverConfig(c)
 	if err != nil {
 		return "", err
 	}
-	legacy, exists := cfg.section["whisper"]
+	_, exists := cfg.section["whisper"]
 	if current, present := cfg.section["ghostplex"]; present {
 		if !exists && p.access(c, current) != other {
 			return "Already configured for GhostPlex.\n", nil
 		}
 		return "", errors.New("conflicting GhostPlex server; review settings manually")
 	}
-	spec, _ := legacy.(object)
-	command, _ := spec["command"].(string)
-	old := p
-	old.Binary = command
-	mode := old.access(c, legacy)
-	base := strings.TrimSuffix(filepath.Base(command), ".exe")
-	if !filepath.IsAbs(command) || (base != "whisper" && base != "agent-whisper") || mode == other || (isGlobal(name) && mode == Writer) || strings.Contains(p.Binary+p.Space, "${") {
+	old, mode, ok := p.legacyConnection(c, cfg)
+	if !ok {
 		return "", fmt.Errorf("%s: no exact managed Agent Whisper connection for this space; review manually", cfg.path)
 	}
-	delete(cfg.section, "whisper")
-	cfg.section["ghostplex"] = p.spec(c, mode)
-	if c.name == "codex" {
-		err = renameTOML(&cfg, spec, p.spec(c, mode))
-	} else {
-		err = cfg.encodeJSON()
-	}
-	if err != nil {
+	if err := p.renameLegacy(c, &cfg, mode); err != nil {
 		return "", err
 	}
 	edits := []edit{cfg.edit}
 	if c.hooks != "" {
-		hook, err := p.migrateHooks(c, old)
+		hook, err := p.migrateHooks(c, old, false)
 		if err != nil {
 			return "", err
 		}
@@ -76,7 +92,7 @@ func (p Project) Migrate(name string, apply bool) (string, error) {
 		}
 	}
 	var report strings.Builder
-	fmt.Fprintf(&report, "%s: whisper → ghostplex (%s unchanged)\nSpace: %q\nCommand: %q → %q\n", name, mode, p.Space, command, p.Binary)
+	fmt.Fprintf(&report, "%s: whisper → ghostplex (%s unchanged)\nSpace: %q\nCommand: %q → %q\n", name, mode, p.Space, old.Binary, p.Binary)
 	for _, e := range edits {
 		fmt.Fprintf(&report, "  %q\n", e.path)
 	}
@@ -84,19 +100,8 @@ func (p Project) Migrate(name string, apply bool) (string, error) {
 		fmt.Fprintf(&report, "Preview only. Quit the client, then run ghostplex migrate -apply %s.\n", name)
 		return report.String(), nil
 	}
-	for i, e := range edits {
-		if err := e.apply(); err != nil {
-			// The only possible second write is the hook. Undo the first write
-			// only if it is still exactly ours, preserving concurrent user edits.
-			if i == 1 {
-				undo := edits[0]
-				undo.before, undo.after = undo.after, undo.before
-				if rollback := undo.apply(); rollback != nil {
-					err = errors.Join(err, fmt.Errorf("manual rollback needed: %w", rollback))
-				}
-			}
-			return "", err
-		}
+	if err := applyWithRollback(edits); err != nil {
+		return "", err
 	}
 	report.WriteString("Migrated. Review the new server and hooks in the client, then restart it.\n")
 	return report.String(), nil
@@ -125,7 +130,7 @@ func renameTOML(cfg *config, before, after object) error {
 	return nil
 }
 
-func (p Project) migrateHooks(c client, old Project) (edit, error) {
+func (p Project) migrateHooks(c client, old Project, restoreReceive bool) (edit, error) {
 	cfg, err := load(filepath.Join(p.Root, c.hooks), "hooks")
 	if err != nil {
 		return edit{}, err
@@ -140,6 +145,13 @@ func (p Project) migrateHooks(c client, old Project) (edit, error) {
 			hook["command"] = p.hookCommand(c)
 			changed = true
 		}
+	}
+	if restoreReceive {
+		added, err := ensureHook(cfg, "UserPromptSubmit", p.hookCommand(c))
+		if err != nil {
+			return edit{}, err
+		}
+		changed = changed || added
 	}
 	if changed {
 		err = cfg.encodeJSON()

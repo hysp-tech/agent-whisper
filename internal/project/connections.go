@@ -13,6 +13,9 @@ import (
 // ConnectionPlan previews just one client. Never opt into Follow, change an
 // existing project role or re-enable an automatic publisher from the window.
 func (p Project) ConnectionPlan(name string, access Access) (*SetupPlan, error) {
+	if access == LegacyGlobal {
+		return p.globalUpgradePlan(name)
+	}
 	if access != Reader && access != ReviewOnly {
 		return nil, errors.New("choose read or review access")
 	}

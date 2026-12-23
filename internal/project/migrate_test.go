@@ -130,9 +130,32 @@ func TestMigrateGlobalRequiresReceipt(t *testing.T) {
 	if _, err := p.Migrate("muse", true); err == nil || contents(t, c.mcp) != before {
 		t.Fatal("no receipt")
 	}
+	if _, err := p.ConnectionPlan("muse", LegacyGlobal); err == nil || p.DashboardGlobal("muse") != "" {
+		t.Fatal("desktop upgrade without receipt")
+	}
 	if err := edits[1].apply(); err != nil {
 		t.Fatal(err)
 	}
+	for _, bad := range []string{
+		strings.Replace(before, p.Space, "another-space", 1),
+		strings.Replace(before, `"whisper":`, `"ghostplex":{},"whisper":`, 1),
+		strings.Replace(before, `"command":`, `"extra":true,"command":`, 1),
+	} {
+		put(t, c.mcp, bad)
+		if _, err := p.ConnectionPlan("muse", LegacyGlobal); err == nil || p.DashboardGlobal("muse") != other || contents(t, c.mcp) != bad {
+			t.Fatal("offered upgrade for mismatched profile")
+		}
+	}
+	put(t, c.mcp, before)
+	plan, err := p.ConnectionPlan("muse", LegacyGlobal)
+	if err != nil || plan.ExpandsGlobal || p.DashboardGlobal("muse") != LegacyGlobal {
+		t.Fatal(plan, err)
+	}
+	put(t, p.globalReceipt("muse"), "revoked")
+	if _, err := plan.Apply(t.Context()); err == nil || contents(t, c.mcp) != before {
+		t.Fatal("upgraded after receipt changed")
+	}
+	put(t, p.globalReceipt("muse"), c.mcp)
 	if _, err := p.Migrate("muse", true); err != nil || p.DashboardGlobal("muse") != ReviewOnly {
 		t.Fatal(err)
 	}

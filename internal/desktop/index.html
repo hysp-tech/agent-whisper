@@ -85,11 +85,14 @@
     <div id="connectionForm" hidden>
       <div id="connectionOptions">
         <p id="connectionScope"></p>
-        <label for="connectionMode">Access</label>
-        <select id="connectionMode"><option value="read">Read only</option><option value="review">Read &amp; draft replies for review</option></select>
-        <small id="modeHint"></small>
+        <div id="connectionAccess">
+          <label for="connectionMode">Access</label>
+          <select id="connectionMode"><option value="read">Read only</option><option value="review">Read &amp; draft replies for review</option></select>
+          <small id="modeHint"></small>
+        </div>
       </div>
       <p id="connectionResult" role="status"></p>
+      <div id="doctorChecks" hidden></div>
       <details id="connectionDetails" hidden><summary id="connectionSummary"></summary><pre id="connectionPreview"></pre></details>
       <div id="globalApproval" hidden>
         <label for="globalCode">Type <code id="globalPhrase"></code> to grant global access</label>

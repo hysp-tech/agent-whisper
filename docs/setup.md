@@ -6,6 +6,12 @@ The [quick start](../README.md#start-in-a-project) uses a single binary named `g
 
 GhostPlex 0.19 renames the executable, MCP server and tools. **Keep the project folder in place**: its physical path identifies the space, independent of the Git remote. Do not rename or copy live databases. New installations use `~/.ghostplex`. If only `~/.agent-whisper` exists, GhostPlex reuses it, including drafts, bindings, cursors and workflows. `GHOSTPLEX_HOME` takes precedence over `AGENT_WHISPER_HOME`; if both default folders exist, explicitly select the right one.
 
+**Project connections:** In GhostPlex Desktop, open the original project and choose **Connections → This project → Doctor**. Check the proposed changes for Claude Code, Codex, Cursor and Gemini CLI. Expand **Review files and executable** to confirm the paths. Quit affected clients, then select **Fix all & verify**. Reopen the clients and approve the new server and hooks. Verification checks local tools, not running sessions.
+
+Doctor upgrades matching Agent Whisper entries and hooks, and can restore a missing receive hook for an existing Follow binding. It preserves access and leaves global profiles, unconnected clients and items marked **Review** alone. Custom settings, another space, automatic publishing or queue pickup may require manual review. If a file changes after preview, run Doctor again.
+
+**Claude Desktop Chat and Muse Code:** If you use GhostPlex Desktop, open the original project in the copy of GhostPlex you intend to keep. Quit the client, then choose **Connections → Upgrade… → Preview upgrade**. Check the executable and unchanged access before selecting **Upgrade & verify**. Reopen the client and review the new server. This option requires an exact managed Agent Whisper entry and a matching setup receipt. For a Terminal upgrade, follow the steps below.
+
 1. Build or install `ghostplex` at its permanent path alongside the old binary. Leave the old binary in place for projects you haven't migrated. Back up your settings and quit the clients before applying changes.
 2. In each trusted project, preview and then apply **per client**. Use `claude`, `codex`, `cursor` or `gemini`. For an existing global connection use `desktop` (Claude Desktop Chat) or `muse` (Muse Code) only from the project that originally granted it. Global migrations require a matching local setup receipt and never enable direct publishing.
 
@@ -16,7 +22,7 @@ ghostplex migrate -apply codex   # rename this server and matching Follow hooks
 
 3. Reopen the clients. Review the new `ghostplex` server and any hooks. Host approvals are **not** copied. Remove stale approvals for `whisper` in your client. Run `ghostplex doctor` after migrating all project clients. Test global connections in Desktop → Connections. Ask a new session to call `ghostplex_resume` on a familiar thread. Existing sessions may still list `whisper_*` until restarted.
 
-Migration does not start a server or change access levels or Follow preferences. It refuses conflicting or customized settings. For manual setups, change the MCP key from `whisper` to `ghostplex`, update the executable path in the server and any hooks, and keep the original space, agent and flags. Use `ghostplex_*` in prompts. Do not set up a parallel writer.
+The `migrate` command does not start a server or change access levels or Follow preferences. It refuses conflicting or customized settings. For manual setups, change the MCP key from `whisper` to `ghostplex`, update the executable path in the server and any hooks, and keep the original space, agent and flags. Use `ghostplex_*` in prompts. Do not set up a parallel writer.
 
 ## Guided setup
 

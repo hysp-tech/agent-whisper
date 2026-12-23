@@ -256,6 +256,8 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 			HandoffRev: r.HandoffRev, Status: r.Status, Text: "[Manually relayed from Muse] " + *r.Text})
 	case "testConnection":
 		return s.project.TestConnection(ctx, r.Client)
+	case "previewDoctor":
+		return s.previewDoctor(ctx)
 	case "previewConnection":
 		return s.previewConnection(r.Client, r.Mode)
 	case "cancelConnection":

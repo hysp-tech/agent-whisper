@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,7 +74,41 @@ func TestChatSetup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Simulate the managed profile left by Agent Whisper. A normal setup
+	// must not overwrite it, and an upgrade must not change its grant.
 	connect("review", "apply global")
+	legacy, err := json.Marshal(map[string]any{
+		"unrelated": "private-setting",
+		"mcpServers": map[string]any{"whisper": map[string]any{
+			"command": filepath.Join(t.TempDir(), "whisper"),
+			"args":    []string{"-space", s.project.Space, "-agent", "claude", "-review-only"},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(string(legacy))
+	if s.project.DashboardGlobal("desktop") != project.LegacyGlobal {
+		t.Fatal("not recognized as an upgrade")
+	}
+	if _, err := s.previewConnection("desktop", "review"); err == nil || !strings.Contains(err.Error(), "Agent Whisper") {
+		t.Fatal("expected upgrade guidance", err)
+	}
+	plan, err = s.previewConnection("desktop", "upgrade")
+	if err != nil || !strings.Contains(plan.Preview, "MCP review-only (unchanged)") || !strings.Contains(plan.Preview, bin) || strings.Contains(plan.Preview, "private-setting") {
+		t.Fatal(plan, err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != string(legacy) {
+		t.Fatal("preview modified profile", err)
+	}
+	write(string(legacy) + "\n")
+	if _, err := s.applyConnection(ctx, plan.Token, ""); err == nil {
+		t.Fatal("stale upgrade preview")
+	}
+	connect("upgrade", "")
+	if data, err := os.ReadFile(path); err != nil || strings.Contains(string(data), `"whisper":`) || !strings.Contains(string(data), "private-setting") || s.project.DashboardGlobal("desktop") != project.ReviewOnly {
+		t.Fatal("upgrade lost preferences or changed access", err)
+	}
 	connect("review", "")
 	tools, err := s.project.TestConnection(ctx, "desktop")
 	if err != nil || len(tools) != 6 {

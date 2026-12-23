@@ -14,8 +14,11 @@ import (
 type connectionPreview struct {
 	Token, Preview string
 	Confirmation   string
-	plan           *project.SetupPlan
-	expires        time.Time
+	Checks         []project.ConnectionCheck `json:",omitempty"`
+	plan           interface {
+		Apply(context.Context) (string, error)
+	}
+	expires time.Time
 }
 
 func (s *session) previewConnection(name, mode string) (*connectionPreview, error) {
@@ -23,6 +26,8 @@ func (s *session) previewConnection(name, mode string) (*connectionPreview, erro
 	access := project.Reader
 	switch mode {
 	case "read":
+	case "upgrade":
+		access = project.LegacyGlobal
 	case "review":
 		access = project.ReviewOnly
 	default:
@@ -41,6 +46,21 @@ func (s *session) previewConnection(name, mode string) (*connectionPreview, erro
 		s.connection.Confirmation = plan.Confirmation
 	}
 	return s.connection, nil
+}
+
+func (s *session) previewDoctor(ctx context.Context) (*connectionPreview, error) {
+	s.connection = nil
+	plan, err := s.project.ConnectionDoctor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	preview := &connectionPreview{Checks: plan.Checks, Preview: plan.Preview}
+	if plan.HasRepairs() {
+		preview.Token, preview.plan = rand.Text(), plan
+		preview.expires = time.Now().Add(5 * time.Minute)
+		s.connection = preview
+	}
+	return preview, nil
 }
 
 func (s *session) applyConnection(ctx context.Context, token, code string) (string, error) {
