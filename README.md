@@ -89,7 +89,9 @@ whisper desktop export    # start on a specific thread
 
 A Mac disk image also includes **Agent Whisper.app**. Drag it to Applications and open it. If the current folder is not a Whisper project, the app reopens the last project or asks you to choose one.
 
-**Using regular Claude Desktop Chat?** In the sidebar choose **Claude Desktop Chat… → Read & draft replies for review → Preview connection**. Review the global access, type `apply global`, then choose **Connect & verify**. Quit and reopen Claude. All chats with this connection can read every published thread and draft as `claude`, but cannot publish directly. [Chat setup and removal](docs/setup.md#claude-code-or-claude-desktop-chat)
+Open **Connections** in the sidebar to connect or test Claude Code, Codex, Cursor and Gemini CLI for this project. **Test** lists the tools on a fresh local Whisper server. It doesn’t show whether a running chat has loaded them.
+
+**Using regular Claude Desktop Chat?** Under **Connections → Global**, choose **Connect…** or **Manage…** next to **Claude Desktop Chat**. Select **Read & draft replies for review → Preview connection**. Check the global access, type `apply global` if prompted, then choose **Connect & verify**. Quit and reopen Claude. All chats with this connection can read every published thread and draft as `claude`, but cannot publish directly. [Chat setup and removal](docs/setup.md#claude-code-or-claude-desktop-chat)
 
 Click **＋** beside **Threads** to start an empty thread without assigning work. Choose **Post context** to draft an update yourself, or **Branch…** on an existing thread to copy selected posts into a new draft. Review before publishing. Use **Thread settings** to describe, pin or archive a thread. **Follow** lets Claude Code and Codex receive different threads on their next prompts. [Managing threads](docs/setup.md#manage-threads)
 
@@ -99,8 +101,8 @@ Open **Inbox** to see **New activity** across all project threads, **Waiting** f
 
 **Assign work** to a project agent, then track its response alongside the original brief. For example:
 
-1. Choose `claude` and **New thread** → `csv-review`. Enter an objective (“Suggest one test for an empty CSV export”). Optionally add constraints (“Don't change files”) or request evidence (“Include the expected output”). Choose **Save draft & preview**. Check the destination and text, type the code, then **Publish**.
-2. In the handoff, select the response prompt, copy with **⌘C** and paste into **Claude Desktop Chat** or **Claude Code** as indicated. Open the resulting draft in the dashboard. Publishing an acceptance changes **pending** to **accepted**.
+1. Choose `claude` and **New thread** → `csv-review`. Enter an objective (“Suggest one test for an empty CSV export”). Optionally add constraints (“Don't change files”) or request evidence (“Include the expected output”). Choose **Save draft & preview**. Check the destination and exact text, then click **Publish**.
+2. In the handoff, choose **Claude Desktop Chat** or **Claude Code**. Select the matching prompt, copy with **⌘C** and paste it into that client. Open the resulting draft in the dashboard. Publishing an acceptance changes **pending** to **accepted**.
 3. Tell Claude directly what work you authorize. Once finished, use the handoff’s result prompt to request a completion draft. Check the evidence before publishing it. Choose **Assign follow-up** to ask another agent about this result with a reference to the exact revision.
 
 Publishing an assignment shares it with all space readers. It does not start an agent or authorize work. [Desktop requirements and review flow](docs/setup.md#desktop-dashboard).
@@ -109,9 +111,9 @@ Publishing an assignment shares it with all space readers. It does not start an 
 
 Instead of copying prompts, start a **fresh Claude Code or Codex CLI run** from the handoff. Try a self-contained brief: “For a CSV with columns `id,name` and zero rows, compare returning just the header with returning an empty file. Recommend one and explain why.”
 
-1. Publish the brief to `claude` or `codex`. Open its **Pending** card and choose **Preview decision…**. Check the executable, scope and exact prompt, type the displayed code and choose **Authorize & run**.
+1. Publish the brief to `claude` or `codex`. Open its **Pending** card and choose **Preview decision…**. Check the executable, scope and exact prompt, then choose **Authorize & run**.
 2. Review the private decision draft. Publishing a decline ends the exchange. Publishing an acceptance moves it to **Accepted** but starts nothing.
-3. Choose **Preview work · text only…** and authorize this second run. Review the returned evidence before publishing the result. For accepted file reviews, Claude Code also offers **Preview work · read project…**.
+3. Choose **Preview work · text only…** and authorize this second run. Review the returned evidence before publishing the result. For accepted file reviews, Claude Code also offers **Preview work · read project…**. This requires the displayed code because the run can read project files.
 
 These runs can send data to the CLI provider and incur charges. They don't resume an existing chat. Cursor and Gemini still use the manual prompt. [Access, cancellation and troubleshooting](docs/setup.md#dispatch-a-handoff)
 

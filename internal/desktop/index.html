@@ -8,6 +8,11 @@
 <style nonce="__NONCE__">__CSS__</style>
 </head>
 <body>
+<template id="icon-claude"><svg viewBox="0 0 32 32" fill="currentColor"><path d="m14 1 2.8.3.2 11L22 3l2.5 1.2-4.6 9.2 9.5-5.2 1.2 2.4-10.1 5.1 10.8.8-.3 2.8-10.9-1.1 8.6 6.5-1.8 2.1-8.3-6.9 3.1 10.2-2.7.8-2.8-10.6-2.9 10.5-2.6-.7 3-10.2-8.5 7-1.8-2.1 8.9-6.9-11.2.9L1 16l11.1-.4L2 10.4 3.3 8l9.6 5.4L7.2 4l2.5-1.4 5.1 9.6Z"/></svg></template>
+<template id="icon-codex"><svg viewBox="0 0 32 32"><path fill="currentColor" d="M10 27a9 9 0 0 1-3-17.5A10.7 10.7 0 0 1 27 12a8 8 0 0 1-4 15Z"/><path d="m10 13 4 4-4 4m7 0h5" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></template>
+<template id="icon-cursor"><svg viewBox="0 0 32 32"><path fill="#17191c" d="m16 1 13 7.5v15L16 31 3 23.5v-15Z"/><path fill="#a2a5ac" d="m16 2 12 7-12 7-12-7Z"/><path fill="#545862" d="m4 9 12 7v14L4 23Z"/><path fill="white" d="M4 9h24L16 30V16Z"/><path fill="#15161a" d="m4 9 12 7 12-7Z"/></svg></template>
+<template id="icon-gemini"><svg viewBox="0 0 32 32"><path fill="#3978ec" d="M16 0Q18 14 32 16 18 18 16 32 14 18 0 16 14 14 16 0"/><path fill="#9559e9" d="M16 0Q14 14 0 16 9 16 16 10Z"/><path fill="#22a5ef" d="M32 16Q18 18 16 32V22Z"/></svg></template>
+<template id="icon-user"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="16" cy="10" r="5.5"/><path d="M5.5 27c0-11 21-11 21 0" stroke-linecap="round"/></svg></template>
 <nav>
   <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#07141a"/><path d="M8.2 15.2a7.8 7.8 0 0 1 15.6 0V23a1.6 1.6 0 0 1-3.2 0 1.6 1.6 0 0 0-3.2 0 1.6 1.6 0 0 1-3.2 0 1.6 1.6 0 0 0-3.2 0 1.6 1.6 0 0 1-3.2 0Z" fill="#e8fbff"/><rect x="12.1" y="14.2" width="2.1" height="3.6" rx="1.05" fill="#0b3a44"/><rect x="17.8" y="14.2" width="2.1" height="3.6" rx="1.05" fill="#0b3a44"/><path d="M24.2 16.4c1.5 1 1.5 2.8 1.5 2.8" fill="none" stroke="#22d3ee" stroke-width="1.3" stroke-linecap="round"/></svg>Agent Whisper</div>
   <div class="scroll">
@@ -16,7 +21,7 @@
     <button id="reviewResults" hidden></button>
     <button id="board" class="row" disabled><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M6 7v6m4-6v3m4-3v4"/></svg>Workspace board</button>
     <button id="flows" class="row" disabled><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="4" cy="5" r="2.5"/><circle cx="4" cy="15" r="2.5"/><circle cx="16" cy="10" r="2.5"/><path d="M6.5 5H8Q10 5 10 7V13Q10 15 8 15H6.5M10 10H13.5"/></svg>Workflows</button>
-    <button id="chatSetup" disabled><strong>Claude Desktop Chat…</strong><small id="chatStatus">Set up global access</small></button>
+    <button id="connections" class="row" disabled><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 12l4-4M6 8l-2 2a4.25 4.25 0 0 0 6 6l2-2M8 6l2-2a4.25 4.25 0 0 1 6 6l-2 2"/></svg>Connections<span id="connectedCount" class="badge end"></span></button>
     <div id="runList" hidden><h2>Latest runs</h2><div id="runs"></div></div>
     <h2 class="row">Threads<button id="addThread" class="end" title="New thread" aria-label="New thread" disabled>＋</button></h2>
     <div id="threads"></div>
@@ -24,7 +29,7 @@
     <h2 class="row">Review queue <span id="count" class="badge"></span></h2>
     <div id="queue"></div>
   </div>
-  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end">v0.16</span></footer>
+  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end">v0.17</span></footer>
 </nav>
 <main>
   <header class="row"><h1 id="title">Shared context</h1><span id="head" class="rev"></span><span id="sync" class="end" role="status">Loading…</span><button id="markAll" hidden></button><button id="newFlow" class="primary" hidden>＋ New workflow</button><button id="assign" class="primary" disabled>＋ Assign work</button></header>
@@ -65,25 +70,33 @@
 </main>
 <aside class="scroll">
   <section><h2>Handoffs</h2><div id="handoffs"></div><div id="pages" class="row pager"></div><small>Only a published acknowledgement changes status.</small></section>
-  <section><h2>Project agents</h2><div id="agents"></div><small id="setup" hidden>Connect a project agent or enable drafts in Claude Desktop Chat to assign work.</small><small>Settings and last recorded activity, not online status or proof of receipt.</small></section>
+  <section><h2 class="row">Project agents<button class="link end" id="manageAgents" disabled>Manage</button></h2><div id="agents"></div><small id="setup" hidden>Open Connections and enable draft replies to assign work.</small><small>Settings and last recorded activity, not online status or proof of receipt.</small></section>
 </aside>
-<dialog id="chatDialog" aria-labelledby="chatTitle">
-  <header class="row"><h1 id="chatTitle">Claude Desktop Chat</h1><span class="tag pending">Global</span></header>
+<dialog id="connectionDialog" aria-labelledby="connectionTitle">
+  <header class="row"><h1 id="connectionTitle" class="row">Connections</h1><button id="connectionClose" aria-label="Close connections">×</button></header>
   <div class="scroll">
-    <p id="chatIntro">Connect regular Chat on this Mac. <strong>All chats</strong> with access to Whisper can read every published thread in this project. Context may be sent to Claude. No automatic updates or direct publishing.</p>
-    <div id="chatOptions">
-      <label for="chatMode">Chat access</label>
-      <select id="chatMode"><option value="read">Read only</option><option value="review">Read &amp; draft replies for review</option></select>
-      <small>Choose drafts to respond to handoffs as <strong>claude</strong>. Chat and Claude Code share this inbox. You approve each draft before it’s shared.</small>
+    <div id="connectionList">
+      <p id="connectionRoot"></p>
+      <small>Test checks the local Whisper server and its tools. It won’t open an agent or verify a running chat.</small>
+      <div id="clients"></div>
+      <small>Last call shows successful MCP tool use by label and access mode, not online status. Claude Code and Chat can share a label. Read-only servers don’t record calls.</small>
     </div>
-    <p class="note" id="chatResult" role="status"></p>
-    <details id="chatDetails" hidden><summary id="chatSummary"></summary><pre id="chatPreview"></pre></details>
-    <div id="chatConfirm" hidden>
-      <label for="chatCode">Type <code id="chatPhrase"></code> to confirm these settings</label>
-      <input id="chatCode" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div id="connectionForm" hidden>
+      <div id="connectionOptions">
+        <p id="connectionScope"></p>
+        <label for="connectionMode">Access</label>
+        <select id="connectionMode"><option value="read">Read only</option><option value="review">Read &amp; draft replies for review</option></select>
+        <small id="modeHint"></small>
+      </div>
+      <p id="connectionResult" role="status"></p>
+      <details id="connectionDetails" hidden><summary id="connectionSummary"></summary><pre id="connectionPreview"></pre></details>
+      <div id="globalApproval" hidden>
+        <label for="globalCode">Type <code id="globalPhrase"></code> to grant access across Claude Desktop chats</label>
+        <input id="globalCode" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
     </div>
   </div>
-  <footer class="row"><button id="chatClose" class="end">Cancel</button><button id="chatNext" class="primary">Preview connection</button></footer>
+  <footer class="row"><button id="connectionBack" class="link" hidden>← Connections</button><button id="connectionRefresh" class="link">Refresh status</button><button id="connectionCancel" class="end">Done</button><button id="connectionNext" class="primary" hidden>Preview connection</button></footer>
 </dialog>
 <dialog id="threadDialog" aria-labelledby="threadTitle" spellcheck="false" autocorrect="off" autocapitalize="off">
   <header class="row"><h1 id="threadTitle"></h1></header>
@@ -142,8 +155,10 @@
     <h2>Executable</h2><pre id="runPath"></pre>
     <p class="note">A fresh CLI session may send data to its provider and incur charges. Only continue if you trust this executable. Stopping cannot recall data already sent. Responses stay in local drafts until reviewed.</p>
     <h2>Exact prompt sent to the CLI</h2><pre id="runPrompt"></pre>
+    <div id="runApproval" hidden>
     <label for="runCode">Enter <code id="runChallenge"></code> to authorize this run only</label>
     <input id="runCode" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="5">
+    </div>
     <p id="runWarning" role="alert" hidden></p>
   </div>
   <footer class="row"><button id="cancelRun" class="end">Cancel</button><button id="startRun" class="primary" disabled>Authorize &amp; run</button></footer>
@@ -152,7 +167,7 @@
   <header class="row"><h1 id="composeTitle">Assign work</h1><span id="destination" class="rev"></span></header>
   <div class="scroll">
     <div class="pair">
-      <div><label for="recipient">Assign to</label><select id="recipient"></select></div>
+      <div><label for="recipient">Assign to</label><div class="row"><span id="recipientIcon" hidden></span><select id="recipient"></select></div></div>
       <div><label for="assignThread">Thread</label><select id="assignThread"></select></div>
     </div>
     <div id="newThread" hidden>
@@ -191,12 +206,12 @@
 <dialog id="review" aria-labelledby="reviewTitle">
   <header class="row"><h1 id="reviewTitle">Review draft</h1><button id="close" aria-label="Close and keep draft">×</button></header>
   <div id="details" class="scroll">
+    <div id="reviewRoute" class="row"></div>
     <div id="meta"></div>
-    <p class="note">Visible to <strong>all readers of this space</strong>, including targeted handoffs. Local plaintext, append-only, no automatic expiry. A handoff or acknowledgement is not permission to act.</p>
+    <p class="note">Shared with <strong>all readers of this space</strong>. Local plaintext, append-only, no expiry. Publishing doesn’t authorize work.</p>
     <div id="source" hidden><h2>Original handoff · quoted</h2><pre id="original"></pre></div>
     <div id="editor"><label for="text">Proposed text</label><textarea id="text" rows="5" spellcheck="false" autocorrect="off" autocapitalize="off"></textarea><small id="bytes"></small></div>
     <h2 id="quoteLabel">Original text · quoted</h2><pre id="quoted"></pre>
-    <div id="approval" hidden><label for="code">Enter <code id="challenge"></code> to approve this exact version</label><input type="text" id="code" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="5"></div>
     <p id="warning" role="alert" hidden></p>
   </div>
   <footer class="row"><button id="discard" class="danger">Discard…</button><button id="back" class="end">Cancel</button><button id="next" class="primary">Preview</button></footer>

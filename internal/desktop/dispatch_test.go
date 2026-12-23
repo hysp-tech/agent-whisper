@@ -97,10 +97,10 @@ fi`)
 	}
 	r.ReadProject = false
 	p, err := s.previewRun(ctx, r)
-	if err != nil || p.Stage != "decision" || strings.Contains(p.Prompt, "unrelated") {
+	if err != nil || p.Stage != "decision" || p.Code != "" || strings.Contains(p.Prompt, "unrelated") {
 		t.Fatal(p, err)
 	}
-	for _, bad := range []request{{Token: p.Token}, {Code: p.Code}} {
+	for _, bad := range []request{{Token: p.Token, Code: "wrong"}, {}} {
 		if err := s.startRun(ctx, bad); err == nil {
 			t.Fatal("missing confirmation accepted")
 		}
@@ -108,7 +108,7 @@ fi`)
 	if _, err := os.Stat(filepath.Join(os.Getenv("TRACE"), "cwd")); !os.IsNotExist(err) {
 		t.Fatal("ran before approval")
 	}
-	confirm := request{Token: p.Token, Code: p.Code, ReadProject: true, Thread: "other", To: "codex"}
+	confirm := request{Token: p.Token, ReadProject: true, Thread: "other", To: "codex"}
 	if err := s.startRun(ctx, confirm); err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +143,10 @@ fi`)
 	}
 	approve(first.DraftID, "accepted")
 	r.ReadProject = true
+	read, err := s.previewRun(ctx, r)
+	if err != nil || read.Code == "" || s.startRun(ctx, request{Token: read.Token}) == nil {
+		t.Fatal("project read requires a code", err)
+	}
 	second := authorize(t, s, r)
 	result := waitForRun(t, s, "drafted")
 	if second.Stage != "work" || !strings.Contains(second.Prompt, "I can review") || strings.TrimSpace(trace(t, "cwd")) != s.project.Root || !strings.Contains(trace(t, "args"), "--restricted") {

@@ -31,14 +31,14 @@ func TestChatSetup(t *testing.T) {
 		}
 	}
 	write(`{"unrelated":"private-setting"}`)
-	if _, err := s.previewChat("write"); err == nil {
+	if _, err := s.previewConnection("desktop", "write"); err == nil {
 		t.Fatal("accepted writer")
 	}
-	raw := s.respond(`{"Action":"previewChat","ChatMode":"review"}`)
-	if strings.Contains(raw, "private-setting") || !strings.Contains(raw, "apply global") || s.chat == nil {
+	raw := s.respond(`{"Action":"previewConnection","Client":"desktop","Mode":"review"}`)
+	if strings.Contains(raw, "private-setting") || !strings.Contains(raw, "apply global") || s.connection == nil {
 		t.Fatal(raw)
 	}
-	apply := request{Action: "applyChat", Token: s.chat.Token, Code: "apply"}
+	apply := request{Action: "applyConnection", Token: s.connection.Token, Code: "apply"}
 	if _, err := s.handle(ctx, apply); err == nil {
 		t.Fatal("missing global approval")
 	}
@@ -46,7 +46,7 @@ func TestChatSetup(t *testing.T) {
 	if _, err := s.handle(ctx, apply); err == nil {
 		t.Fatal("replayed preview")
 	}
-	plan, err := s.previewChat("review")
+	plan, err := s.previewConnection("desktop", "review")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,17 +60,25 @@ func TestChatSetup(t *testing.T) {
 	}
 	// Use the built server for the post-approval stdio verification, not the test binary.
 	s.project.Binary = bin
-	connect := func(mode string) {
+	connect := func(mode, confirmation string) {
 		t.Helper()
-		plan, err := s.previewChat(mode)
+		plan, err := s.previewConnection("desktop", mode)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.handle(ctx, request{Action: "applyChat", Token: plan.Token, Code: plan.Confirmation}); err != nil {
+		if plan.Confirmation != confirmation {
+			t.Fatalf("%s: unexpected confirmation %q", mode, plan.Confirmation)
+		}
+		if _, err := s.handle(ctx, request{Action: "applyConnection", Token: plan.Token, Code: plan.Confirmation}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	connect("review")
+	connect("review", "apply global")
+	connect("review", "")
+	tools, err := s.project.TestConnection(ctx, "desktop")
+	if err != nil || len(tools) != 6 {
+		t.Fatal(tools, err)
+	}
 	v, err := s.snapshot(ctx, request{})
 	if err != nil || len(v.Agents) != 1 || !v.Agents[0].CanAssign || v.Agents[0].CanFollow || v.Agents[0].Available || v.Agents[0].ProjectDrafts {
 		t.Fatal(v.Agents, err)
@@ -92,12 +100,16 @@ func TestChatSetup(t *testing.T) {
 	if err != nil || len(v.Agents) != 1 || !v.Agents[0].CanAssign || v.Agents[0].ProjectDrafts {
 		t.Fatal(v.Agents, err)
 	}
-	connect("read")
+	connect("read", "")
+	connect("read", "")
 	if _, err := s.assign(ctx, assign); err == nil {
 		t.Fatal("assignment after downgrade")
 	}
-	connect("review")
+	connect("review", "apply global")
 	write(`{}`)
+	if _, err := s.project.TestConnection(ctx, "desktop"); err == nil {
+		t.Fatal("stale global connection tested")
+	}
 	if _, err := s.assign(ctx, assign); err == nil {
 		t.Fatal("assignment after disconnect")
 	}

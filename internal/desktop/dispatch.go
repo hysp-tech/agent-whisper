@@ -99,7 +99,10 @@ func (s *session) previewRun(ctx context.Context, r request) (*dispatchPlan, err
 	if err != nil {
 		return nil, err
 	}
-	p.Token, p.Code, p.expires = rand.Text(), rand.Text()[:5], time.Now().Add(5*time.Minute)
+	p.Token, p.expires = rand.Text(), time.Now().Add(5*time.Minute)
+	if p.Directory != "" {
+		p.Code = rand.Text()[:5]
+	}
 	s.preview = p
 	return p, nil
 }
@@ -107,7 +110,7 @@ func (s *session) previewRun(ctx context.Context, r request) (*dispatchPlan, err
 func (s *session) startRun(ctx context.Context, r request) error {
 	p := s.preview
 	if p == nil || p.Token != r.Token || p.Code != r.Code || time.Now().After(p.expires) {
-		return errors.New("check the authorization code or reopen the run preview")
+		return errors.New("authorization expired or invalid; check the run preview")
 	}
 	s.preview = nil
 	lock, err := claim(filepath.Join(s.project.Space, "run-"+p.Agent+".lock"))

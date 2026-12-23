@@ -121,9 +121,11 @@ func TestReviewBoundToPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := first.(review)
-	if original.Quoted != `"draft\r\n"` || original.Code == "" {
+	if original.Quoted != `"draft\r\n"` || original.Token == d.Token || original.Token == "" {
 		t.Fatal(original)
 	}
+	deny(request{Action: "preview", Token: original.Token, Text: &empty})
+	deny(request{Action: "publish", Token: original.Token})
 	text := " Checked\n\u202e ✓ "
 	second, err := s.handle(ctx, request{Action: "preview", Token: original.Token, Text: &text})
 	if err != nil {
@@ -133,10 +135,9 @@ func TestReviewBoundToPreview(t *testing.T) {
 	if edited.Quoted != strconv.Quote(text) || edited.Token == original.Token {
 		t.Fatal(edited)
 	}
-	deny(request{Action: "publish", Token: original.Token, Code: original.Code})
-	deny(request{Action: "publish", Token: edited.Token, Code: "wrong"})
-	deny(request{Action: "publish", Token: edited.Token, Code: edited.Code, Text: &empty})
-	approval := request{Action: "publish", Token: edited.Token, Code: edited.Code}
+	deny(request{Action: "publish", Token: original.Token})
+	deny(request{Action: "publish", Token: edited.Token, Text: &empty})
+	approval := request{Action: "publish", Token: edited.Token}
 	if _, err := s.handle(ctx, approval); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +178,7 @@ func TestReviewRacesAndCancel(t *testing.T) {
 	if _, err := agent.Publish(ctx, p); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.handle(ctx, request{Action: "publish", Token: v.Token, Code: v.Code}); !errors.Is(err, whisper.ErrConflict) {
+	if _, err := s.handle(ctx, request{Action: "publish", Token: v.Token}); !errors.Is(err, whisper.ErrConflict) {
 		t.Fatal(err)
 	}
 	d, err = s.inspect(ctx, proposal.ID)
@@ -242,7 +243,7 @@ func TestAssignmentThroughResult(t *testing.T) {
 			t.Fatal(err)
 		}
 		v := result.(review)
-		if _, err := s.handle(ctx, request{Action: "publish", Token: v.Token, Code: v.Code}); err != nil {
+		if _, err := s.handle(ctx, request{Action: "publish", Token: v.Token}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -461,7 +462,7 @@ func TestStructuredAssignmentFromBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	preview := result.(review)
-	if _, err := s.handle(ctx, request{Action: "publish", Token: preview.Token, Code: preview.Code}); err != nil {
+	if _, err := s.handle(ctx, request{Action: "publish", Token: preview.Token}); err != nil {
 		t.Fatal(err)
 	}
 	v, err := s.snapshot(ctx, request{Thread: "new-task", DesktopPage: whisper.DesktopPage{Board: &whisper.BoardQuery{}, HandoffRev: 1}})
@@ -538,7 +539,7 @@ func TestThreadPostWithoutAgentConnection(t *testing.T) {
 	if _, err := writer.Publish(ctx, whisper.Publish{Thread: "notes", Kind: "message", Text: "advanced"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.handle(ctx, request{Action: "publish", Token: p.Token, Code: p.Code}); !errors.Is(err, whisper.ErrConflict) {
+	if _, err := s.handle(ctx, request{Action: "publish", Token: p.Token}); !errors.Is(err, whisper.ErrConflict) {
 		t.Fatal(err)
 	}
 	if _, err := s.handle(ctx, r); !errors.Is(err, whisper.ErrConflict) {

@@ -84,7 +84,15 @@ func main() {
 		log.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.Server(reviewOnly).Run(ctx, &mcp.StdioTransport{}); err != nil {
+	srv := s.Server(reviewOnly)
+	if !readOnly {
+		access := project.Writer
+		if reviewOnly {
+			access = project.ReviewOnly
+		}
+		srv.AddReceivingMiddleware(project.ObserveCalls(cfg.Space, cfg.Agent, access))
+	}
+	if err := srv.Run(ctx, &mcp.StdioTransport{}); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -29,23 +29,6 @@ func (s *Setup) ChatAccess() (Access, error) {
 	return access, err
 }
 
-// ChatPlan is the same opt-in setup as the terminal, with no other clients
-// selected. The web view never supplies a path, executable or server args.
-func (p Project) ChatPlan(access Access) (*SetupPlan, error) {
-	s, err := p.Discover()
-	if err != nil {
-		return nil, err
-	}
-	for i := range s.Choices {
-		choice := &s.Choices[i]
-		choice.Selected = choice.Name == "desktop"
-		if choice.Selected {
-			choice.Access = access
-		}
-	}
-	return s.Plan()
-}
-
 const chatReceipt = "desktop-chat"
 
 func (p Project) DashboardChat() Access {

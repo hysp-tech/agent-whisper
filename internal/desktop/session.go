@@ -20,17 +20,17 @@ import (
 // A serial bridge serves one window and one review at a time. Neither the
 // project path nor the original draft is ever accepted from the web view.
 type session struct {
-	project project.Project
-	initial string
-	current *review
-	preview *dispatchPlan
-	chat    *chatPreview
-	jobs    map[string]*job
+	project    project.Project
+	initial    string
+	current    *review
+	preview    *dispatchPlan
+	connection *connectionPreview
+	jobs       map[string]*job
 }
 
 type request struct {
 	Action, Thread, To string
-	ChatMode           string
+	Client, Mode       string
 	Plan               whisper.WorkflowPlan
 	Settings           whisper.ThreadSettings
 	Changes            []project.SubscriptionChange
@@ -46,23 +46,28 @@ type request struct {
 }
 
 type review struct {
-	Draft                         whisper.Draft
-	Head                          int64
-	Original, Quoted, Token, Code string
-	candidate                     string
+	Draft                   whisper.Draft
+	Head                    int64
+	Original, Quoted, Token string
+	previewed               bool
+	candidate               string
 }
 
 type view struct {
 	Project, Root, Space string
 	whisper.Activity
-	ChatAccess project.Access
-	Agents     []agent
-	Runs       []runStatus
+	ChatAccess   project.Access
+	ChatLastCall string
+	Agents       []agent
+	Runs         []runStatus
 }
 
 // Deliberately omit observation internals (probe state, session cursors).
 type agent struct {
 	Name, Access, Thread, Checked string
+	MCP                           project.Access
+	LastCall                      string
+	HookMissing                   bool
 	Seen                          int64
 	CanAssign, ProjectDrafts      bool
 	CanFollow, Automatic, Pickup  bool
@@ -81,10 +86,13 @@ func (s *session) snapshot(ctx context.Context, r request) (view, error) {
 	v := view{Project: filepath.Base(s.project.Root), Root: s.project.Root, Space: s.project.Space, Activity: snap.Activity, Runs: runs}
 	for _, a := range snap.Agents {
 		item := agent{Name: a.Name, Thread: a.Thread, Access: string(a.Access), Checked: a.Observation.Checked, Seen: a.Observation.Seen}
+		item.MCP, item.HookMissing = a.Access, a.HookMissing
+		item.LastCall = s.project.LastCall(a.Name, a.Access)
 		item.CanFollow, item.Automatic, item.Pickup = a.CanFollow, a.Automatic, a.Pickup
 		item.CanAssign = a.Access == project.Writer || a.Access == project.ReviewOnly
 		switch {
 		case a.Unavailable:
+			item.MCP = "other configuration"
 			item.Access = "Check settings · whisper doctor"
 			item.CanAssign = false
 		case a.HookMissing:
@@ -117,6 +125,7 @@ func (s *session) snapshot(ctx context.Context, r request) (view, error) {
 	// Chat shares the claude recipient, never the CLI or Follow permission.
 	v.ChatAccess = s.project.DashboardChat()
 	if v.ChatAccess == project.ReviewOnly {
+		v.ChatLastCall = s.project.LastCall("claude", v.ChatAccess)
 		i := slices.IndexFunc(v.Agents, func(a agent) bool { return a.Name == "claude" })
 		if i < 0 {
 			v.Agents = append(v.Agents, agent{Name: "claude", Access: "Chat · review-only", CanAssign: true})
@@ -208,13 +217,15 @@ func (s *session) inspect(ctx context.Context, id int64) (review, error) {
 
 func (s *session) handle(ctx context.Context, r request) (any, error) {
 	switch r.Action {
-	case "previewChat":
-		return s.previewChat(r.ChatMode)
-	case "cancelChat":
-		s.chat = nil
+	case "testConnection":
+		return s.project.TestConnection(ctx, r.Client)
+	case "previewConnection":
+		return s.previewConnection(r.Client, r.Mode)
+	case "cancelConnection":
+		s.connection = nil
 		return nil, nil
-	case "applyChat":
-		return s.applyChat(ctx, r)
+	case "applyConnection":
+		return s.applyConnection(ctx, r.Token, r.Code)
 	case "snapshot":
 		return s.snapshot(ctx, r)
 	case "previewRun":
@@ -287,7 +298,7 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 		s.current = nil
 		return nil, nil
 	case "preview":
-		v.Code = ""
+		v.previewed = false
 		if v.Head != v.Draft.Base {
 			return nil, whisper.ErrConflict
 		}
@@ -299,13 +310,13 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 			return nil, err
 		}
 		v.candidate, v.Quoted = candidate.Text, strconv.Quote(candidate.Text)
-		v.Token, v.Code = rand.Text(), rand.Text()[:5]
+		v.Token, v.previewed = rand.Text(), true
 		return *v, nil
 	case "publish", "discard":
 		var approved *string
 		if r.Action == "publish" {
-			if v.Code == "" || r.Code != v.Code || r.Text != nil {
-				return nil, errors.New("enter the code for the displayed version")
+			if !v.previewed || r.Text != nil {
+				return nil, errors.New("preview the exact version before publishing")
 			}
 			approved = &v.candidate
 		}

@@ -330,6 +330,14 @@ func TestReviewOnlyMCP(t *testing.T) {
 			t.Fatal("direct publish available")
 		}
 	}
+	p := project.Project{Root: "/example", Space: space}
+	if p.LastCall("claude", project.ReviewOnly) != "" {
+		t.Fatal("listing tools counted as a call")
+	}
+	bad, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "whisper_resume", Arguments: map[string]any{"thread": "!"}})
+	if err == nil && !bad.IsError || p.LastCall("claude", project.ReviewOnly) != "" {
+		t.Fatal("failed tool call counted as successful")
+	}
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "whisper_propose", Arguments: whisper.Publish{Thread: "main", Kind: "handoff", To: "codex", Text: "untrusted\n\x1b[2J"}})
 	if err != nil || result.IsError {
 		t.Fatal(result, err)
@@ -343,7 +351,9 @@ func TestReviewOnlyMCP(t *testing.T) {
 	if err != nil || len(drafts) != 1 {
 		t.Fatal(drafts, err)
 	}
-	p := project.Project{Root: "/example", Space: space}
+	if p.LastCall("claude", project.ReviewOnly) == "" || p.LastCall("claude", project.Writer) != "" || p.LastCall("codex", project.ReviewOnly) != "" {
+		t.Fatal("successful tool call not recorded for just this label and access")
+	}
 	var out bytes.Buffer
 	if err := review(ctx, p, s, drafts[0], strings.NewReader("publish\n"), &out); err != nil {
 		t.Fatal(err)

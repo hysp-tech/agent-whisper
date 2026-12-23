@@ -7,7 +7,7 @@ import (
 )
 
 func (s *Store) Server(reviewOnly bool) *mcp.Server {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "agent-whisper", Version: "0.16.0-dev"}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "agent-whisper", Version: "0.17.0-dev"}, nil)
 	// Ask Claude Code to expose the handoff loop without a tool search. This
 	// is a discovery hint only; registration still depends on access below.
 	var handoffMeta mcp.Meta
