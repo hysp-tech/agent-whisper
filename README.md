@@ -36,7 +36,7 @@ whisper setup -dry-run   # no files written or servers started
 whisper setup            # choose clients, review changes, approve, verify
 ```
 
-New project connections default to **review-only**: agents can read and propose, but only you can approve a draft in Terminal or Agent Whisper Desktop. Setup preserves existing MCP access. Claude Code and Codex can also receive new entries on each prompt. Cursor and Gemini CLI use MCP only. On macOS, **Claude Desktop Chat** is a separate, opt-in global connection. It defaults to read-only and can also draft replies for review. [Setup choices, files and removal](docs/setup.md).
+New project connections default to **review-only**: agents can read and propose, but only you can approve a draft in Terminal or Agent Whisper Desktop. Setup preserves existing MCP access. Claude Code and Codex can also receive new entries on each prompt. Cursor and Gemini CLI use MCP only. **Muse Code** and, on macOS, **Claude Desktop Chat** are opt-in global connections. Both default to read-only and can also draft replies for review. The regular **Muse app** can participate by copy and paste without MCP. [Setup choices, files and removal](docs/setup.md).
 
 Review and enable the server and hooks in each host, then reload. Try a first handoff:
 
@@ -91,6 +91,8 @@ A Mac disk image also includes **Agent Whisper.app**. Drag it to Applications an
 
 Open **Connections** in the sidebar to connect or test Claude Code, Codex, Cursor and Gemini CLI for this project. **Test** lists the tools on a fresh local Whisper server. It doesn’t show whether a running chat has loaded them.
 
+**Using Muse?** Select **Connections → Muse app → Enable**, assign work to `muse` and publish the brief. Open the handoff and choose **Muse app · Copy & paste…** to share the brief yourself and bring the reply back for review. For MCP instead, connect **Muse Code** under **Global**. [Muse setup and removal](docs/setup.md#muse-app-or-muse-code)
+
 **Using regular Claude Desktop Chat?** Under **Connections → Global**, choose **Connect…** or **Manage…** next to **Claude Desktop Chat**. Select **Read & draft replies for review → Preview connection**. Check the global access, type `apply global` if prompted, then choose **Connect & verify**. Quit and reopen Claude. All chats with this connection can read every published thread and draft as `claude`, but cannot publish directly. [Chat setup and removal](docs/setup.md#claude-code-or-claude-desktop-chat)
 
 Click **＋** beside **Threads** to start an empty thread without assigning work. Choose **Post context** to draft an update yourself, or **Branch…** on an existing thread to copy selected posts into a new draft. Review before publishing. Use **Thread settings** to describe, pin or archive a thread. **Follow** lets Claude Code and Codex receive different threads on their next prompts. [Managing threads](docs/setup.md#manage-threads)
@@ -115,7 +117,7 @@ Instead of copying prompts, start a **fresh Claude Code or Codex CLI run** from 
 2. Review the private decision draft. Publishing a decline ends the exchange. Publishing an acceptance moves it to **Accepted** but starts nothing.
 3. Choose **Preview work · text only…** and authorize this second run. Review the returned evidence before publishing the result. For accepted file reviews, Claude Code also offers **Preview work · read project…**. This requires the displayed code because the run can read project files.
 
-These runs can send data to the CLI provider and incur charges. They don't resume an existing chat. Cursor and Gemini still use the manual prompt. [Access, cancellation and troubleshooting](docs/setup.md#dispatch-a-handoff)
+These runs can send data to the CLI provider and incur charges. They don't resume an existing chat. Cursor, Gemini CLI and Muse Code use manual prompts. The Muse app uses copy and paste. [Access, cancellation and troubleshooting](docs/setup.md#dispatch-a-handoff)
 
 ### Ask several agents one question
 

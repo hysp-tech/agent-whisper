@@ -31,6 +31,8 @@ type session struct {
 type request struct {
 	Action, Thread, To string
 	Client, Mode       string
+	Status             string
+	Enabled            bool
 	Plan               whisper.WorkflowPlan
 	Settings           whisper.ThreadSettings
 	Changes            []project.SubscriptionChange
@@ -58,6 +60,7 @@ type view struct {
 	whisper.Activity
 	ChatAccess   project.Access
 	ChatLastCall string
+	MuseApp      bool
 	Agents       []agent
 	Runs         []runStatus
 }
@@ -115,15 +118,10 @@ func (s *session) snapshot(ctx context.Context, r request) (view, error) {
 			_, info := executable(s.project.Root, a.Name)
 			item.Available = info != nil
 		}
-		for _, stamp := range []string{item.Checked, v.LastPost[a.Name]} {
-			if t, err := time.Parse(time.RFC3339, stamp); err == nil && time.Since(t) >= 0 && time.Since(t) < 15*time.Minute {
-				item.Recent = true
-			}
-		}
 		v.Agents = append(v.Agents, item)
 	}
 	// Chat shares the claude recipient, never the CLI or Follow permission.
-	v.ChatAccess = s.project.DashboardChat()
+	v.ChatAccess = s.project.DashboardGlobal("desktop")
 	if v.ChatAccess == project.ReviewOnly {
 		v.ChatLastCall = s.project.LastCall("claude", v.ChatAccess)
 		i := slices.IndexFunc(v.Agents, func(a agent) bool { return a.Name == "claude" })
@@ -132,6 +130,29 @@ func (s *session) snapshot(ctx context.Context, r request) (view, error) {
 		} else {
 			v.Agents[i].CanAssign = true
 			v.Agents[i].Access += " · Chat review-only"
+		}
+	}
+	v.MuseApp = s.project.MuseApp()
+	access := s.project.DashboardGlobal("muse")
+	if v.MuseApp || access != "" {
+		a := agent{Name: "muse", MCP: access, LastCall: s.project.LastCall("muse", access),
+			CanAssign: v.MuseApp || access == project.ReviewOnly}
+		var modes []string
+		if v.MuseApp {
+			modes = append(modes, "Copy & paste")
+		}
+		if access != "" {
+			modes = append(modes, "Code · "+string(access))
+		}
+		a.Access = strings.Join(modes, " · ")
+		v.Agents = append(v.Agents, a)
+	}
+	for i := range v.Agents {
+		a := &v.Agents[i]
+		for _, stamp := range []string{a.Checked, v.LastPost[a.Name]} {
+			if t, err := time.Parse(time.RFC3339, stamp); err == nil && time.Since(t) >= 0 && time.Since(t) < 15*time.Minute {
+				a.Recent = true
+			}
 		}
 	}
 	return v, nil
@@ -152,7 +173,7 @@ func (s *session) assign(ctx context.Context, r request) (whisper.Proposal, erro
 		return whisper.Proposal{}, err
 	}
 	if !slices.ContainsFunc(v.Agents, func(a agent) bool { return a.Name == r.To && a.CanAssign }) {
-		return whisper.Proposal{}, errors.New("choose a project agent with review-only or read/write access")
+		return whisper.Proposal{}, errors.New("choose an agent enabled for handoffs in Connections")
 	}
 	store, err := whisper.Open(s.project.Space, "user", false)
 	if err != nil {
@@ -217,6 +238,22 @@ func (s *session) inspect(ctx context.Context, id int64) (review, error) {
 
 func (s *session) handle(ctx context.Context, r request) (any, error) {
 	switch r.Action {
+	case "setMuseApp":
+		return nil, s.project.SetMuseApp(r.Enabled)
+	case "museReply":
+		if !s.project.MuseApp() {
+			return nil, errors.New("enable Muse app in Connections first")
+		}
+		if r.Text == nil || strings.TrimSpace(*r.Text) == "" {
+			return nil, errors.New("paste the reply from Muse")
+		}
+		store, err := whisper.Open(s.project.Space, "muse", false)
+		if err != nil {
+			return nil, err
+		}
+		defer store.Close()
+		return store.ProposeResponse(ctx, whisper.Publish{Kind: "ack", Thread: r.Thread, Base: r.Base,
+			HandoffRev: r.HandoffRev, Status: r.Status, Text: "[Manually relayed from Muse] " + *r.Text})
 	case "testConnection":
 		return s.project.TestConnection(ctx, r.Client)
 	case "previewConnection":
@@ -275,7 +312,7 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 		}
 		for _, task := range r.Plan.Tasks {
 			if !slices.ContainsFunc(v.Agents, func(a agent) bool { return a.Name == task.To && a.CanAssign }) {
-				return nil, errors.New("choose project agents with draft access")
+				return nil, errors.New("choose agents enabled for handoffs in Connections")
 			}
 		}
 		store, err := whisper.Open(s.project.Space, "user", false)

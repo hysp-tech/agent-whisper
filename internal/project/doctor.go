@@ -52,8 +52,8 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 	configured := 0
 	connections := make(map[string]Access)
 	for _, c := range targets {
-		if c.name == "desktop" {
-			fmt.Fprintf(&out, "desktop (global %q): ", c.mcp)
+		if isGlobal(c.name) {
+			fmt.Fprintf(&out, "%s (global %q): ", c.name, c.mcp)
 		} else {
 			fmt.Fprintf(&out, "%s (%s): ", c.name, c.mcp)
 		}
@@ -136,7 +136,10 @@ func (p Project) doctor(ctx context.Context, targets []client) (string, error) {
 	if _, ok := connections["desktop"]; ok {
 		out.WriteString("Claude Desktop Chat: fully quit and reopen Claude, start a new chat and call whisper_resume.\n")
 	}
-	if len(targets) != 1 || targets[0].name != "desktop" {
+	if _, ok := connections["muse"]; ok {
+		out.WriteString("Muse Code: start a new session and check /mcp for whisper. This does not configure the Muse app.\n")
+	}
+	if slices.ContainsFunc(targets, func(c client) bool { return !isGlobal(c.name) }) {
 		out.WriteString("Missing tools? Open this exact folder in a local session, review the server and restart the client.\n")
 	}
 	if failed {

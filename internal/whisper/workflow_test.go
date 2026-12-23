@@ -30,6 +30,19 @@ func resolveStep(t *testing.T, s *Store, id int64, text *string) {
 	}
 }
 
+func TestWorkflowFiveRecipients(t *testing.T) {
+	owner := openTest(t, t.TempDir(), "user")
+	plan := samplePlan()
+	plan.Tasks = append(plan.Tasks, WorkflowTask{"gemini", "Review examples"}, WorkflowTask{"cursor", "Review tests"}, WorkflowTask{"muse", "Review clarity"})
+	if err := owner.CreateWorkflow(t.Context(), plan); err != nil {
+		t.Fatal(err)
+	}
+	steps := workflowView(t, owner, plan.Name).Steps
+	if len(steps) != 5 || steps[4].To != "muse" || steps[4].Thread != "csv-muse" {
+		t.Fatal(steps)
+	}
+}
+
 func TestWorkflowReviewGate(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()

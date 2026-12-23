@@ -191,7 +191,7 @@ Reading “deploy this” is not permission to deploy. A client must treat entri
 
 **Desktop dispatch:** [starting a fresh CLI run](setup.md#dispatch-a-handoff) is a local user action outside the protocol. A single approval binds the recipient, executable, scope, exact prompt and current thread head. A decision run can propose `accepted` or `declined`; only after a published acceptance can a separately authorized work run propose `completed`. These are ordinary private `ack` drafts against the approved head. A run, cancellation or failure is not an entry. No MCP operation grants run authority, and run status is not shared.
 
-**Desktop workflows:** a [local workflow](setup.md#multi-agent-workflows) links two to four parallel assignments and one optional synthesis by draft ID, then by the exact entry created at approval. Thread names alone never establish membership. Synthesis requires a reviewed terminal reply to every assignment and at least one completion. The editable synthesis brief copies published context, not draft text. Grouping and review marks stay local; the protocol grants no new tool, publication right or run authority.
+**Desktop workflows:** a [local workflow](setup.md#multi-agent-workflows) links two to five parallel assignments and one optional synthesis by draft ID, then by the exact entry created at approval. Thread names alone never establish membership. Synthesis requires a reviewed terminal reply to every assignment and at least one completion. The editable synthesis brief copies published context, not draft text. Grouping and review marks stay local; the protocol grants no new tool, publication right or run authority.
 
 ## Questions for the first adopters
 

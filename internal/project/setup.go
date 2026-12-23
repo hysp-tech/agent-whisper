@@ -21,13 +21,14 @@ type Choice struct {
 	HasHooks, Receive, Auto bool
 }
 
+func (c Choice) Global() bool { return isGlobal(c.Name) }
 func (c Choice) Configured() bool {
 	return c.Existing == Writer || c.Existing == Reader || c.Existing == ReviewOnly
 }
 func (c Choice) Conflict() bool { return c.Existing == other }
 
 // Discovery checks executable and app paths only. In particular it doesn't
-// launch clients or open Claude Desktop's global settings.
+// launch clients or open global settings.
 func detected(name string) bool {
 	if name != "desktop" {
 		if _, err := exec.LookPath(name); err == nil {
@@ -94,6 +95,7 @@ func (p Project) Discover() (*Setup, error) {
 	if runtime.GOOS == "darwin" {
 		s.Choices = append(s.Choices, Choice{Name: "desktop", Label: "Claude Desktop Chat (global)", Detected: detected("desktop"), Access: Reader})
 	}
+	s.Choices = append(s.Choices, Choice{Name: "muse", Label: "Muse Code (global)", Detected: detected("muse"), Access: Reader})
 	return s, nil
 }
 
@@ -116,6 +118,20 @@ func setupClient(name string) (client, error) {
 		if c.name == name {
 			return c, nil
 		}
+	}
+	if name == "muse" {
+		dir := os.Getenv("XDG_CONFIG_HOME")
+		if dir == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return client{}, err
+			}
+			dir = filepath.Join(home, ".config")
+		}
+		if !filepath.IsAbs(dir) {
+			return client{}, errors.New("Muse Code requires an absolute config directory")
+		}
+		return client{name: name, mcp: filepath.Join(dir, "muse", "settings.json")}, nil
 	}
 	if name != "desktop" || runtime.GOOS != "darwin" {
 		return client{}, errors.New("unsupported client")
@@ -140,7 +156,7 @@ type SetupPlan struct {
 	binding               edit
 	removeBinding         bool
 	Preview, Confirmation string
-	PreviousChatAccess    Access
+	ExpandsGlobal         bool
 }
 
 func (s *Setup) Plan() (*SetupPlan, error) {
@@ -160,24 +176,30 @@ func (s *Setup) Plan() (*SetupPlan, error) {
 		if err != nil {
 			return nil, err
 		}
-		if c.name == "desktop" {
+		if choice.Global() {
 			if choice.Receive || choice.Auto {
-				return nil, errors.New("Desktop Chat does not support prompt hooks")
+				return nil, errors.New("global connections do not support prompt hooks")
 			}
-			edits, previous, err := p.planChat(c, choice.Access)
+			edits, previous, err := p.planGlobal(c, choice.Access)
 			if err != nil {
 				return nil, err
 			}
 			if choice.Existing != "" && choice.Existing != previous {
-				return nil, errors.New("Desktop Chat settings changed; retry setup")
+				return nil, fmt.Errorf("%s settings changed; retry setup", choice.Label)
 			}
-			plan.PreviousChatAccess = previous
+			if previous == absent || (previous == Reader && choice.Access == ReviewOnly) {
+				plan.ExpandsGlobal = true
+			}
 			fmt.Fprintf(&out, "  %s: %s → %s\n", choice.Label, previous, choice.Access)
-			out.WriteString("  GLOBAL: unrelated Claude Desktop chats can read every published thread in this space.\n")
-			if choice.Access == ReviewOnly {
-				out.WriteString("  All chats can draft replies and handoffs as claude, sharing Claude Code’s inbox. Only you can publish these drafts.\n")
+			scope, identity := "Claude Desktop chats", "claude, sharing Claude Code’s inbox"
+			if c.name == "muse" {
+				scope, identity = "Muse Code sessions, including those in other projects,", "muse"
 			}
-			out.WriteString("  No Chat publishing or hooks. The dashboard will recheck this global connection.\n")
+			fmt.Fprintf(&out, "  GLOBAL: all %s can read every published thread in this space.\n", scope)
+			if choice.Access == ReviewOnly {
+				fmt.Fprintf(&out, "  Can draft replies and handoffs as %s. Only you can publish these drafts.\n", identity)
+			}
+			out.WriteString("  No direct publishing or hooks. The dashboard will recheck this global connection.\n")
 			plan.targets = append(plan.targets, c)
 			plan.edits = append(plan.edits, edits...)
 			global = true

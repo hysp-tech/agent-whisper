@@ -134,8 +134,8 @@ func choose(s *project.Setup, in *bufio.Scanner, out io.Writer, defaults string)
 		if !c.Selected {
 			continue
 		}
-		if c.Name == "desktop" {
-			current, err := s.ChatAccess()
+		if c.Global() {
+			current, err := s.GlobalAccess(c.Name)
 			if err != nil {
 				return err
 			}
@@ -144,7 +144,11 @@ func choose(s *project.Setup, in *bufio.Scanner, out io.Writer, defaults string)
 			if current == project.ReviewOnly {
 				fallback = "review"
 			}
-			mode, err := ask(c.Label+" — read only (read) or draft as claude for your approval (review)", fallback)
+			identity := c.Name
+			if identity == "desktop" {
+				identity = "claude"
+			}
+			mode, err := ask(c.Label+" — read only (read) or draft as "+identity+" for your approval (review)", fallback)
 			if err != nil {
 				return err
 			}
@@ -154,7 +158,7 @@ func choose(s *project.Setup, in *bufio.Scanner, out io.Writer, defaults string)
 			case "review":
 				c.Access = project.ReviewOnly
 			default:
-				return errors.New("expected read or review for Desktop Chat")
+				return errors.New("expected read or review for global connections")
 			}
 			continue
 		}

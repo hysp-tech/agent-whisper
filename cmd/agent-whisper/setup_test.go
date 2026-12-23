@@ -25,6 +25,7 @@ func TestSetup(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("AGENT_WHISPER_HOME", filepath.Join(home, "private"))
 	t.Chdir(t.TempDir())
 	p, err := project.SetupTarget()
@@ -183,29 +184,47 @@ func TestSetup(t *testing.T) {
 		if out := run("desktop\n\napply global\n"); read(path) != review || !strings.Contains(out, "MCP review-only → MCP review-only") {
 			t.Fatal(out)
 		}
-		testChatHandoff(t, p, review)
+		testGlobalHandoff(t, p, review, "desktop", "mcpServers", "claude")
 		run("desktop\nread\napply global\n")
-		if read(path) != reader || p.DashboardChat() != project.Reader {
+		if read(path) != reader || p.DashboardGlobal("desktop") != project.Reader {
 			t.Fatal("did not restore the original reader")
 		}
 		missing(filepath.Join(p.Space, "follow.json"))
 	}
+	muse := filepath.Join(home, ".config", "muse", "settings.json")
+	if out := run("muse\nreview\napply\n"); !strings.Contains(out, "apply global") {
+		t.Fatal(out)
+	}
+	missing(muse)
+	if out := run("muse\n\napply global\n"); !strings.Contains(out, "MCP read-only | whisper_find") || p.DashboardGlobal("muse") != project.Reader {
+		t.Fatal(out)
+	}
+	if out := run("muse\nreview\napply global\n"); !strings.Contains(out, "MCP review-only | whisper_delegate") || strings.Contains(out, "whisper_publish") {
+		t.Fatal(out)
+	}
+	testGlobalHandoff(t, p, read(muse), "muse", "mcp_servers", "muse")
+	if p.LastCall("muse", project.ReviewOnly) == "" {
+		t.Fatal("no Muse call marker")
+	}
+	missing(filepath.Join(p.Space, "follow.json"))
 }
 
 // Exercise the exact global entry in a temporary profile, without Claude or a CLI login.
-func testChatHandoff(t *testing.T, p project.Project, settings string) {
+func testGlobalHandoff(t *testing.T, p project.Project, settings, clientName, key, agent string) {
 	t.Helper()
-	var profile struct {
-		MCPServers map[string]struct {
-			Command string
-			Args    []string
-		}
+	var profile map[string]json.RawMessage
+	var servers map[string]struct {
+		Command string
+		Args    []string
 	}
 	if err := json.Unmarshal([]byte(settings), &profile); err != nil {
 		t.Fatal(err)
 	}
-	server := profile.MCPServers["whisper"]
-	if server.Command != p.Binary || p.DashboardChat() != project.ReviewOnly {
+	if err := json.Unmarshal(profile[key], &servers); err != nil {
+		t.Fatal(err)
+	}
+	server := servers["whisper"]
+	if server.Command != p.Binary || p.DashboardGlobal(clientName) != project.ReviewOnly {
 		t.Fatal(server)
 	}
 	ctx := t.Context()
@@ -214,8 +233,8 @@ func testChatHandoff(t *testing.T, p project.Project, settings string) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	const thread = "discussion"
-	if _, err := store.Publish(ctx, whisper.Publish{Thread: thread, Kind: "handoff", To: "claude", Text: "Discuss two options."}); err != nil {
+	thread := "discussion-" + agent
+	if _, err := store.Publish(ctx, whisper.Publish{Thread: thread, Kind: "handoff", To: agent, Text: "Discuss two options."}); err != nil {
 		t.Fatal(err)
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "chat-test", Version: "1"}, nil)
@@ -242,7 +261,7 @@ func testChatHandoff(t *testing.T, p project.Project, settings string) {
 	}
 	var queue whisper.QueuePage
 	call("whisper_queue", whisper.QueueQuery{Lane: "incoming"}, &queue)
-	if queue.Agent != "claude" || len(queue.Items) != 1 || queue.Items[0].Thread != thread {
+	if queue.Agent != agent || len(queue.Items) != 1 || queue.Items[0].Thread != thread {
 		t.Fatal(queue)
 	}
 	var page whisper.Page
@@ -251,14 +270,14 @@ func testChatHandoff(t *testing.T, p project.Project, settings string) {
 	var proposal whisper.Proposal
 	call("whisper_propose", ack, &proposal)
 	drafts, err := store.Drafts(ctx, proposal.ID)
-	if err != nil || proposal.ID == 0 || len(drafts) != 1 || drafts[0].Agent != "claude" || drafts[0].Publish != ack {
+	if err != nil || proposal.ID == 0 || len(drafts) != 1 || drafts[0].Agent != agent || drafts[0].Publish != ack {
 		t.Fatal(drafts, err)
 	}
 	if result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "whisper_publish", Arguments: ack}); err == nil && !result.IsError {
-		t.Fatal("Chat published directly")
+		t.Fatal("global connection published directly")
 	}
 	var list whisper.HandoffPage
-	call("whisper_handoffs", whisper.HandoffQuery{Thread: thread, To: "claude"}, &list)
+	call("whisper_handoffs", whisper.HandoffQuery{Thread: thread, To: agent}, &list)
 	if len(list.Handoffs) != 1 || list.Handoffs[0].Status != "pending" {
 		t.Fatal(list)
 	}

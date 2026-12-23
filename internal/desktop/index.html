@@ -8,6 +8,7 @@
 <style nonce="__NONCE__">__CSS__</style>
 </head>
 <body>
+<template id="icon-muse"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M2.5 15Q10 2 9 10L7 22Q6 27 9 22L15 10Q18 5 17 12L16 21Q15 26 18 22L23 14Q26 9 25 16L24 22Q23 28 29.5 18"/></svg></template>
 <template id="icon-claude"><svg viewBox="0 0 32 32" fill="currentColor"><path d="m14 1 2.8.3.2 11L22 3l2.5 1.2-4.6 9.2 9.5-5.2 1.2 2.4-10.1 5.1 10.8.8-.3 2.8-10.9-1.1 8.6 6.5-1.8 2.1-8.3-6.9 3.1 10.2-2.7.8-2.8-10.6-2.9 10.5-2.6-.7 3-10.2-8.5 7-1.8-2.1 8.9-6.9-11.2.9L1 16l11.1-.4L2 10.4 3.3 8l9.6 5.4L7.2 4l2.5-1.4 5.1 9.6Z"/></svg></template>
 <template id="icon-codex"><svg viewBox="0 0 32 32"><path fill="currentColor" d="M10 27a9 9 0 0 1-3-17.5A10.7 10.7 0 0 1 27 12a8 8 0 0 1-4 15Z"/><path d="m10 13 4 4-4 4m7 0h5" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></template>
 <template id="icon-cursor"><svg viewBox="0 0 32 32"><path fill="#17191c" d="m16 1 13 7.5v15L16 31 3 23.5v-15Z"/><path fill="#a2a5ac" d="m16 2 12 7-12 7-12-7Z"/><path fill="#545862" d="m4 9 12 7v14L4 23Z"/><path fill="white" d="M4 9h24L16 30V16Z"/><path fill="#15161a" d="m4 9 12 7 12-7Z"/></svg></template>
@@ -21,7 +22,7 @@
     <button id="reviewResults" hidden></button>
     <button id="board" class="row" disabled><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M6 7v6m4-6v3m4-3v4"/></svg>Workspace board</button>
     <button id="flows" class="row" disabled><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="4" cy="5" r="2.5"/><circle cx="4" cy="15" r="2.5"/><circle cx="16" cy="10" r="2.5"/><path d="M6.5 5H8Q10 5 10 7V13Q10 15 8 15H6.5M10 10H13.5"/></svg>Workflows</button>
-    <button id="connections" class="row" disabled><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 12l4-4M6 8l-2 2a4.25 4.25 0 0 0 6 6l2-2M8 6l2-2a4.25 4.25 0 0 1 6 6l-2 2"/></svg>Connections<span id="connectedCount" class="badge end"></span></button>
+    <button id="connections" class="row" disabled><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 12l4-4M6 8l-2 2a4.25 4.25 0 0 0 6 6l2-2M8 6l2-2a4.25 4.25 0 0 1 6 6l-2 2"/></svg>Connections<span id="connectedCount" class="badge end" title="Configured MCP connections"></span></button>
     <div id="runList" hidden><h2>Latest runs</h2><div id="runs"></div></div>
     <h2 class="row">Threads<button id="addThread" class="end" title="New thread" aria-label="New thread" disabled>＋</button></h2>
     <div id="threads"></div>
@@ -29,7 +30,7 @@
     <h2 class="row">Review queue <span id="count" class="badge"></span></h2>
     <div id="queue"></div>
   </div>
-  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end">v0.17</span></footer>
+  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end">v0.18</span></footer>
 </nav>
 <main>
   <header class="row"><h1 id="title">Shared context</h1><span id="head" class="rev"></span><span id="sync" class="end" role="status">Loading…</span><button id="markAll" hidden></button><button id="newFlow" class="primary" hidden>＋ New workflow</button><button id="assign" class="primary" disabled>＋ Assign work</button></header>
@@ -70,7 +71,7 @@
 </main>
 <aside class="scroll">
   <section><h2>Handoffs</h2><div id="handoffs"></div><div id="pages" class="row pager"></div><small>Only a published acknowledgement changes status.</small></section>
-  <section><h2 class="row">Project agents<button class="link end" id="manageAgents" disabled>Manage</button></h2><div id="agents"></div><small id="setup" hidden>Open Connections and enable draft replies to assign work.</small><small>Settings and last recorded activity, not online status or proof of receipt.</small></section>
+  <section><h2 class="row">Project agents<button class="link end" id="manageAgents" disabled>Manage</button></h2><div id="agents"></div><small id="setup" hidden>Open Connections and enable draft replies or the manual Muse app to assign work.</small><small>Settings and last recorded activity, not online status or proof of receipt.</small></section>
 </aside>
 <dialog id="connectionDialog" aria-labelledby="connectionTitle">
   <header class="row"><h1 id="connectionTitle" class="row">Connections</h1><button id="connectionClose" aria-label="Close connections">×</button></header>
@@ -91,7 +92,7 @@
       <p id="connectionResult" role="status"></p>
       <details id="connectionDetails" hidden><summary id="connectionSummary"></summary><pre id="connectionPreview"></pre></details>
       <div id="globalApproval" hidden>
-        <label for="globalCode">Type <code id="globalPhrase"></code> to grant access across Claude Desktop chats</label>
+        <label for="globalCode">Type <code id="globalPhrase"></code> to grant global access</label>
         <input id="globalCode" autocomplete="off" autocapitalize="off" spellcheck="false">
       </div>
     </div>
@@ -146,6 +147,23 @@
     <p id="planWarning" role="alert" hidden></p>
   </div>
   <footer class="row"><button id="cancelPlan" class="end">Cancel</button><button id="savePlan" class="primary">Create drafts</button></footer>
+</dialog>
+<dialog id="museDialog" aria-labelledby="museTitle" spellcheck="false" autocorrect="off" autocapitalize="off">
+  <header class="row"><h1 id="museTitle">Muse app · Copy &amp; paste</h1><span class="rev" id="museTarget"></span></header>
+  <div class="scroll">
+    <strong id="museRequest"></strong>
+    <small>Review before pasting into Muse. Only the quoted brief is shown here, not the rest of the thread. Nothing is sent automatically.</small>
+    <textarea id="museBrief" aria-label="Quoted brief" rows="4" readonly></textarea>
+    <button id="selectMuseBrief" class="link">Select brief · ⌘C</button>
+    <div id="museDecision"><label for="museStatus">Muse’s decision</label>
+      <select id="museStatus"><option value="">Choose a decision…</option><option value="accepted">Accepted</option><option value="declined">Declined</option></select>
+    </div>
+    <label for="museText" id="museLabel"></label>
+    <textarea id="museText" rows="4" placeholder="Paste the reply from Muse…"></textarea>
+    <small id="museBytes" aria-live="polite"></small>
+    <p id="museError" role="alert" hidden></p>
+  </div>
+  <footer class="row"><button id="cancelMuse" class="end">Cancel</button><button id="saveMuse" class="primary">Save draft &amp; preview</button></footer>
 </dialog>
 <dialog id="dispatch" aria-labelledby="dispatchTitle">
   <header class="row"><h1 id="dispatchTitle"></h1><span class="rev">One run · 5 min limit</span></header>

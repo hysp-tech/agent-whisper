@@ -37,7 +37,7 @@ func (s *session) previewConnection(name, mode string) (*connectionPreview, erro
 		plan: plan, expires: time.Now().Add(5 * time.Minute),
 	}
 	// Only a new or expanded global grant needs a typed confirmation.
-	if name == "desktop" && plan.PreviousChatAccess != access && plan.PreviousChatAccess != project.ReviewOnly {
+	if plan.ExpandsGlobal {
 		s.connection.Confirmation = plan.Confirmation
 	}
 	return s.connection, nil

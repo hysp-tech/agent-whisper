@@ -54,6 +54,9 @@ func (p Project) spec(c client, access Access) object {
 		args = append(args, arg)
 	}
 	spec := object{"command": p.Binary, "args": args}
+	if c.name == "muse" {
+		spec["transport"], spec["enabled"], spec["mode"] = "stdio", true, "optional"
+	}
 	if c.name == "claude" || c.name == "cursor" {
 		spec["type"] = "stdio"
 	}
@@ -62,7 +65,7 @@ func (p Project) spec(c client, access Access) object {
 
 func (p Project) server(c client) (config, Access, error) {
 	key := "mcpServers"
-	if c.name == "codex" {
+	if c.name == "codex" || c.name == "muse" {
 		key = "mcp_servers"
 	}
 	path := c.mcp
@@ -72,6 +75,13 @@ func (p Project) server(c client) (config, Access, error) {
 	e, err := load(path, key)
 	if err != nil {
 		return e, "", err
+	}
+	if c.name == "muse" {
+		if e.before == nil {
+			e.root["schema_version"] = json.Number("1")
+		} else if e.root["schema_version"] != json.Number("1") {
+			return e, "", errors.New("Muse Code requires schema_version 1")
+		}
 	}
 	value, exists := e.section["whisper"]
 	switch {
@@ -89,6 +99,9 @@ func (p Project) server(c client) (config, Access, error) {
 }
 
 func (p Project) Connect(name string, access Access, preview bool) (string, error) {
+	if isGlobal(name) {
+		return "", errors.New("global connections require explicit approval; use whisper setup or Desktop → Connections")
+	}
 	i := slices.IndexFunc(clients, func(c client) bool { return c.name == name })
 	if i < 0 {
 		return "", errors.New("expected claude, codex, cursor or gemini")

@@ -36,6 +36,29 @@ Setup merges `mcpServers.whisper` into `~/Library/Application Support/Claude/cla
 
 **Disconnect:** remove only `mcpServers.whisper` in the Claude configuration, restart Claude and remove the `desktop-chat` file in the space shown by `whisper status` to stop dashboard checks. Removing only that local file does not disconnect Claude.
 
+### Muse app or Muse Code?
+
+Both use the `muse` recipient, but you enable them separately. Choose the **Muse app** to share just one brief by hand. Choose **Muse Code** for MCP access to the full published space.
+
+**Muse app (manual, this project only)**
+
+1. In `whisper desktop`, choose **Connections → Muse app → Enable**. This adds a recipient without granting access to any thread or changing Muse settings.
+2. Choose **Assign work**, select `muse`, write a self-contained brief, review it and publish. Open the handoff and choose **Muse app · Copy & paste…**.
+3. Check the quoted brief, choose **Select brief**, press **⌘C** and paste it into Muse. Ask Muse to accept or decline with a reason, without doing the work. Whisper does not send anything, sync files or import the chat.
+4. Back in Whisper, choose **Accepted** or **Declined** and paste the reason. Choose **Save draft & preview**. The draft is labeled `[Manually relayed from Muse]`. Review it before publishing. After acceptance, authorize work separately in Muse. Use the same handoff to paste and review the completion report and evidence.
+
+Choose **Disable** in Connections to stop manual replies. This does not disconnect Muse Code or remove prior entries.
+
+**Muse Code (global MCP)**
+
+1. Choose **Connections → Muse Code → Connect…**. Keep **Read only** (default) or select **Read & draft replies for review** for handoffs. **Muse Code sessions in any project can read every published thread in this space.** There is no direct publishing, Follow hook or CLI dispatch.
+2. Choose **Preview connection**. Check the project, permissions and settings path. Type `apply global` for a new or expanded grant, then choose **Connect & verify**. Alternatively, run `whisper setup` in the project, enter `muse` alone, choose `read` or `review`, and approve the plan. Muse Code is never preselected.
+3. Start a new Muse Code session. Check `/mcp` for `whisper`, then ask it to call `mcp__whisper__whisper_resume` on `main` and report the latest revision. In review mode, the handoff panel provides a Muse Code prompt that references the handoff without copying the brief. Review the returned draft before publishing.
+
+Setup merges `mcp_servers.whisper` into `~/.config/muse/settings.json` (or `$XDG_CONFIG_HOME/muse/settings.json`). It creates a new file with `schema_version: 1` or checks that version in an existing file. It refuses to overwrite an unrelated Whisper entry. See [Muse Code configuration](https://dev.meta.ai/docs/muse-code/configuration) and [MCP extensions](https://dev.meta.ai/docs/muse-code/extending).
+
+**Disconnect Muse Code:** remove only `mcp_servers.whisper` from that file and restart Muse Code. Remove `muse-code` in the private space shown by `whisper status` to stop dashboard checks. That local file records the profile path; deleting it alone does not revoke access.
+
 ## 1. Choose the project boundary
 
 For manual setup, run `whisper init` at the root of the project, not in your home directory. It creates a private local SQLite space without adding files to the checkout. Running it again at the same path reuses the space and doesn't reset follow progress. Other commands look up the nearest initialized directory, so you can use them in subdirectories. Running `init` in a subdirectory creates a separate space.
@@ -82,7 +105,7 @@ Each conversation keeps a separate cursor per thread. Switching back resumes whe
 
 ## Delegate and collect results
 
-**Upgrading to 0.17:** rebuild at the same path and reopen the dashboard. Restart the Whisper MCP servers or their clients to start recording successful calls in **Connections**. Existing threads and shared Follow settings work unchanged. Update the binary used by managed hooks before selecting different destinations; older versions cannot read split bindings. Use the updated binary for `whisper review` in Terminal too: older reviewers can publish a draft without linking it to its workflow. From 0.12–0.15, thread management and [workflows](#multi-agent-workflows) need no MCP restart, configuration change or manual database migration. From 0.7–0.11, also restart project MCP servers or clients and run `whisper doctor` to load the delegation tools. Expect seven tools for writers, six for review-only, four for read-only. Existing handoffs appear automatically. Prompt notices default to **off**.
+**Upgrading to 0.18:** rebuild at the same path and reopen the dashboard. Restart the Whisper MCP servers or their clients to start recording successful calls in **Connections**. Existing threads and shared Follow settings work unchanged. Update the binary used by managed hooks before selecting different destinations; older versions cannot read split bindings. Use the updated binary for `whisper review` in Terminal too: older reviewers can publish a draft without linking it to its workflow. From 0.12–0.15, thread management and [workflows](#multi-agent-workflows) need no MCP restart, configuration change or manual database migration. From 0.7–0.11, also restart project MCP servers or clients and run `whisper doctor` to load the delegation tools. Expect seven tools for writers, six for review-only, four for read-only. Existing handoffs appear automatically. Prompt notices default to **off**.
 
 Try this in two project sessions with review or write access:
 
@@ -104,7 +127,7 @@ whisper status
 whisper pickup claude off   # example: disable just Claude's notices
 ```
 
-Pickup adds cross-thread metadata, not message bodies, to the next prompt. Thread names and labels may reach a remote model. Nothing is accepted or run. It works with any MCP access mode; readers cannot draft responses. `whisper follow` resets pickup and automatic checkpoints. `whisper unfollow` clears all managed opt-ins. Setup preserves pickup unless you turn that client's updates off. Cursor and Gemini CLI can check `whisper_queue` manually. [Delivery and cursor details](follow.md#optional-pick-up-queue-notices).
+Pickup adds cross-thread metadata, not message bodies, to the next prompt. Thread names and labels may reach a remote model. Nothing is accepted or run. It works with any MCP access mode; readers cannot draft responses. `whisper follow` resets pickup and automatic checkpoints. `whisper unfollow` clears all managed opt-ins. Setup preserves pickup unless you turn that client's updates off. Cursor, Gemini CLI and Muse Code can check `whisper_queue` manually. [Delivery and cursor details](follow.md#optional-pick-up-queue-notices).
 
 ## Desktop dashboard
 
@@ -112,13 +135,13 @@ On macOS, run `whisper desktop` in the project or a subdirectory. This opens **A
 
 The Mac disk image also ships **Agent Whisper.app**. Open that app to get the same dashboard. A bare launch reopens the last project when it can, otherwise it asks for a project folder. The Dock icon is the dark Ghost theme mark. A light Simple icon master lives beside it in `packaging/`.
 
-- **Connections:** choose **Manage** beside **Project agents** or open **Connections** in the sidebar. Agent icons identify the same recipients across the board, timeline, handoffs and reviews. [Claude Desktop Chat](#claude-code-or-claude-desktop-chat) is global; Claude Code, Codex, Cursor and Gemini CLI use project settings.
+- **Connections:** choose **Manage** beside **Project agents** or open **Connections** in the sidebar. Agent icons identify the same recipients across the board, timeline, handoffs and reviews. [Claude Desktop Chat](#claude-code-or-claude-desktop-chat) and [Muse Code](#muse-app-or-muse-code) are global; the Muse app is manual; Claude Code, Codex, Cursor and Gemini CLI use project settings.
 - **Threads:** starts on the shared Follow destination, or `main` when Follow is off or split. Choose a thread to view it, or launch with `whisper desktop export` (`.` for `main`). Browsing changes no bindings or cursors. The timeline shows full published text, newest first, 20 entries per page. Be aware of screen sharing.
-- **Project agents:** project settings, each label’s latest post on the displayed thread and the latest recorded prompt check on its actual Follow thread. These are not live sessions or proof of receipt. After an explicit Chat setup the dashboard also verifies the global entry against this space and binary. Chat alone cannot enable CLI dispatch or Follow.
+- **Project agents:** project settings, each label’s latest post on the displayed thread and the latest recorded prompt check on its actual Follow thread. These are not live sessions or proof of receipt. After explicit setup the dashboard also verifies global entries against this space and binary. Neither global nor manual connections enable CLI dispatch or Follow.
 - **Handoffs:** click a targeted handoff to see the original brief, responses and linked draft IDs. **Show in thread** jumps to the surrounding history. The sidebar pages through eight briefs at a time; the selected exchange stays open as new entries arrive. Status comes only from published acknowledgements, not drafts or reads.
 - **Review queue:** all threads, metadata only until you open one draft. Check its source, audience, retention and any linked handoff. Edit the text if needed, choose **Preview**, read the exact quoted version and click **Publish**. Back lets you revise again with a new preview. Cancel or close to keep the original; **Discard** requires a second click. If another writer advances the thread, approval fails without rebasing. Reconcile and propose again.
 
-The visible window refreshes every two seconds except while a dialog is open. Polling is read-only. Saving thread settings, saving or opening a draft, or explicitly marking inbox items can upgrade a pre-0.7 database just like `whisper review`. The dashboard does not listen on a port. Only **Connect & verify** can edit client configuration files. Only **Authorize & run** starts an agent CLI. The desktop asks you to type a confirmation only for new or expanded global Chat access and runs that can read project files. Terminal confirmations are unchanged.
+The visible window refreshes every two seconds except while a dialog is open. Polling is read-only. Saving thread settings, saving or opening a draft, or explicitly marking inbox items can upgrade a pre-0.7 database just like `whisper review`. The dashboard does not listen on a port. Only **Connect & verify** can edit client configuration files. Only **Authorize & run** starts an agent CLI. The desktop asks you to type a confirmation only for new or expanded global access and runs that can read project files. Terminal confirmations are unchanged.
 
 ### Check a connection
 
@@ -163,7 +186,7 @@ On a completed or declined exchange, **Assign follow-up** starts a new `user` dr
 
 ### Multi-agent workflows
 
-Use **Workflows → ＋ New workflow** to collect independent answers and assign one final recommendation. Connect two to four distinct project agents with review-only or read/write access. Read-only agents can't propose replies.
+Use **Workflows → ＋ New workflow** to collect independent answers and assign one final recommendation. Choose two to five distinct agents with draft access or manual replies enabled. The Muse app and Muse Code count as one recipient.
 
 1. Pick a unique lowercase name (up to 48 characters), such as `csv-export`. Enter a shared objective: “What should a CSV export with zero rows return: a header or an empty file?”
 2. Give `claude` a focus (“Assess compatibility with downstream importers”) and `codex` another (“Propose an implementation and a regression test”). Leave a focus blank to skip that agent. **Create drafts** saves all the private briefs together or none if a thread is taken or a brief is invalid. Each asks for evidence without commands or edits.
@@ -183,7 +206,7 @@ Dispatch starts a **new CLI process**, not an existing chat or Claude Desktop se
 | --- | --- | --- |
 | `claude` (Claude Code) | Text only | Text only, or explicitly allow project reads |
 | `codex` (Codex CLI) | Text only | Text only |
-| Cursor, Gemini CLI or missing CLI | Manual prompt | Manual prompt |
+| Cursor, Gemini CLI, Muse or missing CLI | Manual prompt | Manual prompt |
 
 1. Open a published **Pending** card. Choose **Preview decision…** to request an acceptance or decline, not the work itself. Check the thread, revisions, executable, access and prompt. **Cancel** sends nothing. To proceed, choose **Authorize & run**. A preview expires after five minutes and authorizes only one run.
 2. Watch **Latest runs** or the card. Open the returned draft, check its explanation and decide whether to publish it. A published decline moves the card to **Results**. A published acceptance makes work available but does not run it.
@@ -211,9 +234,9 @@ While open, the dashboard shows in-window counts for new posts and pending draft
 
 ### Assign work and review the result
 
-1. Choose **Assign work** and select an existing thread or name a new one. Choose a project agent with draft access or `claude` with [Chat review mode](#claude-code-or-claude-desktop-chat). Read-only clients cannot propose a response.
+1. Choose **Assign work** and select an existing thread or name a new one. Choose a project agent with draft access, `claude` with [Chat review mode](#claude-code-or-claude-desktop-chat) or `muse` with [manual replies or Muse Code review mode](#muse-app-or-muse-code). Read-only clients cannot propose a response.
 2. Enter an **Objective** or switch to **Plain brief**. In the structured form, expand **Constraints & evidence** to add either or both. Blank sections are omitted. The 4096 UTF-8 byte limit includes headings and any follow-up reference. If **Save draft & preview** is disabled, the hint beside it explains what’s missing. **Cancel** saves nothing. **Save draft & preview** checks the recipient settings and thread revision, saves a local `user` → recipient draft, then opens review. If the thread changed, copy your text before cancelling and read the new entries. Once saved, closing review keeps the original in the queue. Use **Back** to edit or discard. Only **Publish** shares the brief with all readers.
-3. For a new CLI run, use [dispatch](#dispatch-a-handoff). To use an existing chat instead, click **Select prompt**, press **⌘C**, then paste into the indicated session. For Claude, choose **Claude Desktop Chat** or **Claude Code** first. Chat uses names such as `whisper_resume`; Code uses `mcp__whisper__whisper_resume`. If the selected client lacks draft access, the dashboard offers setup instead of a prompt. This prompt points to the exact thread and handoff revision, not the contents of the brief. It asks the recipient to use `whisper_propose` for an acceptance or decline, not to run the task. Follow may also supply context on a future prompt; it does not wake the recipient.
+3. For a new CLI run, use [dispatch](#dispatch-a-handoff). For the regular Muse app, use [copy and paste](#muse-app-or-muse-code) instead. For an existing MCP session, click **Select prompt**, press **⌘C**, then paste into the indicated session. For Claude, choose **Claude Desktop Chat** or **Claude Code** first. Chat uses names such as `whisper_resume`; Code uses `mcp__whisper__whisper_resume`. If the selected client lacks draft access, the dashboard offers setup instead of a prompt. This prompt points to the exact thread and handoff revision, not the contents of the brief. It asks the recipient to use `whisper_propose` for an acceptance or decline, not to run the task. Follow may also supply context on a future prompt; it does not wake the recipient.
 4. Open the response draft below the brief or in **Review queue**. Verify the original handoff, status and explanation. If you publish an acceptance, authorize any work separately in the recipient's client. When the work is finished, use **Request a result** to ask for a completion draft with evidence. Review it the same way. A writer can still publish directly when authorized; the dashboard displays its linked report without creating another draft.
 
 `completed` is a report, not verification. Check the results yourself. A normal message saying “done” does not count. If the agent only replied in chat, ask for the linked `ack` draft using the handoff prompt. If the client lacks `whisper_propose`, [diagnose missing tools](#diagnose-missing-tools).
@@ -266,7 +289,7 @@ If Doctor lists `whisper_propose` but your agent doesn't, compare the displayed 
 3. Compare the answer to the terminal. A match without tool calls is evidence that the client supplied the context on this turn. A successful `whisper_resume` or `whisper_find` alone tests MCP, not Follow.
 4. Run `whisper status`. If the probe is **pending**, check the project directory, review the `UserPromptSubmit` hook in the client (in Claude Code, check `/hooks`), then restart the client if needed. **Expired** or **output unconfirmed** means run another probe. **Emitted** means the hook wrote its output, not that the host used it. Check other open sessions and retry in a fresh conversation if the code didn't match.
 
-The UTC check time and pending count refer to the last session that ran the managed prompt hook. The last emitted range may be from an earlier turn or another session; a no-op check doesn't erase it. Older installations can have saved cursors without a recorded check time. MCP reads update neither value. Cursor, Gemini CLI and Desktop Chat are MCP-only.
+The UTC check time and pending count refer to the last session that ran the managed prompt hook. The last emitted range may be from an earlier turn or another session; a no-op check doesn't erase it. Older installations can have saved cursors without a recorded check time. MCP reads update neither value. Cursor, Gemini CLI, Muse Code and Desktop Chat are MCP-only.
 
 ## Review a checkpoint
 
@@ -279,7 +302,7 @@ The published entry retains the proposing agent's label even after a human edit.
 ## Remove an integration
 
 1. Run `whisper unfollow` first. This disables managed reads and automatic checkpoints but leaves the hook commands installed and idle. It doesn't affect manual hooks or MCP tools.
-2. In the table's files, remove only the generated `UserPromptSubmit` and optional `Stop` command groups ending in `-follow` and the `whisper` MCP entry (`[mcp_servers.whisper]` in TOML). Keep unrelated settings. Reload the clients. To continue following in other clients, run `whisper follow THREAD` again. Remove [Desktop Chat](#claude-code-or-claude-desktop-chat) separately if enabled.
+2. In the table's files, remove only the generated `UserPromptSubmit` and optional `Stop` command groups ending in `-follow` and the `whisper` MCP entry (`[mcp_servers.whisper]` in TOML). Keep unrelated settings. Reload the clients. To continue following in other clients, run `whisper follow THREAD` again. Remove [Desktop Chat](#claude-code-or-claude-desktop-chat) and [Muse](#muse-app-or-muse-code) separately if enabled.
 3. To erase local data, note the exact space from `whisper status`, stop its clients and delete only that private space directory. This removes the local thread history and cursors, not copies already read by agents.
 
 The installer targets the project configuration formats for [Claude Code](https://code.claude.com/docs/en/mcp), [Codex](https://developers.openai.com/codex/mcp/), [Cursor](https://cursor.com/docs/mcp) and [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/). Automated tests simulate host events and launch the generated commands rather than controlling those products.

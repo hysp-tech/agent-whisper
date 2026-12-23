@@ -68,8 +68,8 @@ func (s *Store) CreateWorkflow(ctx context.Context, plan WorkflowPlan) error {
 	if s.readOnly || s.agent != "user" {
 		return errors.New("workflow creation requires the local reviewer")
 	}
-	if !ValidLabel(plan.Name) || len(plan.Name) > 48 || strings.TrimSpace(plan.Objective) == "" || len(plan.Tasks) < 2 || len(plan.Tasks) > 4 {
-		return errors.New("choose a workflow slug of up to 48 characters, an objective and two to four agents")
+	if !ValidLabel(plan.Name) || len(plan.Name) > 48 || strings.TrimSpace(plan.Objective) == "" || len(plan.Tasks) < 2 || len(plan.Tasks) > 5 {
+		return errors.New("choose a workflow slug of up to 48 characters, an objective and two to five agents")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

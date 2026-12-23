@@ -55,7 +55,7 @@ func TestChatSetup(t *testing.T) {
 	if _, err := s.handle(ctx, apply); err == nil || !strings.Contains(err.Error(), "changed") {
 		t.Fatal(err)
 	}
-	if s.project.DashboardChat() != "" {
+	if s.project.DashboardGlobal("desktop") != "" {
 		t.Fatal("enabled without approval")
 	}
 	// Use the built server for the post-approval stdio verification, not the test binary.

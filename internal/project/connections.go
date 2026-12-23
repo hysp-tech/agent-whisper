@@ -41,9 +41,9 @@ func (p Project) ConnectionPlan(name string, access Access) (*SetupPlan, error) 
 // TestConnection launches only our own server with an exact recognized
 // configuration. Listing tools never counts as an actual MCP call.
 func (p Project) TestConnection(ctx context.Context, name string) ([]string, error) {
-	if name == "desktop" {
-		if access := p.DashboardChat(); access != Reader && access != ReviewOnly {
-			return nil, errors.New("set up Desktop Chat for this project first")
+	if isGlobal(name) {
+		if access := p.DashboardGlobal(name); access != Reader && access != ReviewOnly {
+			return nil, errors.New("set up this global connection for this project first")
 		}
 	}
 	c, err := setupClient(name)
@@ -51,7 +51,7 @@ func (p Project) TestConnection(ctx context.Context, name string) ([]string, err
 		return nil, err
 	}
 	_, access, err := p.server(c)
-	if err != nil || (access != Reader && access != ReviewOnly && (access != Writer || name == "desktop")) {
+	if err != nil || (access != Reader && access != ReviewOnly && (access != Writer || isGlobal(name))) {
 		return nil, errors.New("no matching connection; review the project, executable and permissions")
 	}
 	return p.checkTools(ctx, c, access)
@@ -62,7 +62,7 @@ func (p Project) TestConnection(ctx context.Context, name string) ([]string, err
 // from a shared label. Diagnostics must not change the outcome of a tool call.
 func callMarker(space, agent string, access Access) string {
 	switch agent {
-	case "claude", "codex", "cursor", "gemini":
+	case "claude", "codex", "cursor", "gemini", "muse":
 	default:
 		return ""
 	}
