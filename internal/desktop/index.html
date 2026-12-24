@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'nonce-__NONCE__'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__NONCE__'; style-src 'unsafe-inline'; img-src data:; frame-src about:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GhostPlex</title>
-<style nonce="__NONCE__">__CSS__</style>
+<style>__CSS__</style>
 </head>
 <body>
 <template id="icon-muse"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M2.5 15Q10 2 9 10L7 22Q6 27 9 22L15 10Q18 5 17 12L16 21Q15 26 18 22L23 14Q26 9 25 16L24 22Q23 28 29.5 18"/></svg></template>
@@ -30,13 +30,50 @@
     <h2 class="row">Review queue <span id="count" class="badge"></span></h2>
     <div id="queue"></div>
   </div>
-  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end">v0.19</span></footer>
+  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end">v0.22</span></footer>
 </nav>
 <main>
-  <header class="row"><h1 id="title">Shared context</h1><span id="head" class="rev"></span><span id="sync" class="end" role="status">Loading…</span><button id="markAll" hidden></button><button id="newFlow" class="primary" hidden>＋ New workflow</button><button id="assign" class="primary" disabled>＋ Assign work</button></header>
+  <header class="row"><h1 id="title">Shared context</h1><span id="head" class="rev"></span><span id="sync" class="end" role="status">Loading…</span><button id="markAll" hidden></button><button id="newFlow" class="primary" hidden>＋ New workflow</button><button id="toggleChat" hidden>Private chat</button><button id="assign" class="primary" disabled>＋ Assign work</button></header>
   <div id="error" role="alert" hidden></div>
   <div id="filters" class="row" role="group" aria-label="Inbox filters" hidden></div>
   <div id="workspace">
+  <div id="privateChat" hidden>
+    <div class="row" id="chatProfile"><span class="avatar mira">M</span><strong>Mira</strong><span class="badge">Private chat</span><button class="link end" id="editPin">Pin a note</button><button id="openStudio" aria-controls="studio" hidden>Artifacts</button></div>
+    <div id="chatScroll" class="scroll">
+      <div id="chatTimeline"><button class="link" id="olderChat" hidden>Load earlier messages</button><div id="chatTurns" role="log" aria-label="Conversation with Mira"></div></div>
+    </div>
+    <div id="chatDock">
+      <div id="chatBox">
+        <div id="chatSwitch" hidden><span id="chatSwitchText"></span> <button class="link" id="chatUndo">Undo</button></div>
+        <div class="row" id="chatRevision" hidden><span id="revisionTarget"></span><button class="link end" id="clearRevision">Remove</button></div>
+        <textarea id="chatInput" rows="2" aria-label="Message Mira" placeholder="Message Mira…" spellcheck="false" autocorrect="off" autocapitalize="off"></textarea>
+        <div class="row" id="chatActions">
+          <div class="row" id="chatRoutes" role="group" aria-label="Harness for the next reply">
+            <button class="row" id="chatCodex"><span>Codex<span class="suffix"> CLI</span></span></button><button class="row" id="chatClaude"><span>Claude<span class="suffix"> Code</span></span></button>
+          </div>
+          <input id="chatModel" aria-label="Optional CLI model ID" placeholder="CLI default" maxlength="120" spellcheck="false" autocomplete="off" title="Model ID or alias supported by this CLI. Leave blank for its default.">
+          <button class="end primary" id="chatSend">Send ↑</button><button class="end danger" id="chatStop" hidden>Stop</button>
+        </div>
+      </div>
+      <div class="row" id="chatFoot"><button class="link" id="chatPreview">View context</button><small id="chatScope"></small></div>
+      <small id="chatIssue" role="status" hidden></small>
+    </div>
+  </div>
+  <div id="studioDivider" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Resize artifact workspace" aria-controls="studio" hidden></div>
+  <div id="studio" aria-label="Artifact workspace" role="region" hidden>
+    <div class="row" id="studioBar">
+      <select id="studioFile" aria-label="Artifact"></select>
+      <select id="studioVersion" aria-label="Version"></select>
+      <button id="closeStudio" title="Close workspace" aria-label="Close workspace">×</button>
+    </div>
+    <div class="row" id="studioMeta"><small id="studioOrigin"></small><button id="compare" class="end" aria-pressed="false">Compare</button></div>
+    <div id="studioView"></div>
+    <div id="studioDiff" hidden>
+      <div class="row"><label for="diffBase">From</label><select id="diffBase"></select><strong id="diffTo"></strong></div>
+      <div id="diffLines" class="scroll"></div>
+    </div>
+    <div id="studioActions" class="row"><button id="saveArtifact">Save As…</button><button class="end primary" id="revise">Request revision</button></div>
+  </div>
   <div id="flowView" class="scroll" hidden>
     <div class="row" id="flowBar"><select id="flowPicker" aria-label="Workflow"></select><span id="flowCount" class="end badge"></span></div>
     <div id="flowBody"></div>
@@ -73,6 +110,14 @@
   <section><h2>Handoffs</h2><div id="handoffs"></div><div id="pages" class="row pager"></div><small>Only a published acknowledgement changes status.</small></section>
   <section><h2 class="row">Project agents<button class="link end" id="manageAgents" disabled>Manage</button></h2><div id="agents"></div><small id="setup" hidden>Choose Assign work → Other agent to use a Context Capsule without MCP.</small><small>Settings and last recorded activity, not online status or proof of receipt.</small></section>
 </aside>
+<dialog id="chatDialog" aria-labelledby="chatHeading">
+  <header><h1 id="chatHeading"></h1></header>
+  <div class="scroll">
+    <div id="chatPinFields"><label for="chatPin">Private note for Mira</label><textarea id="chatPin" rows="5" placeholder="Role, goals or constraints to remember across harnesses…"></textarea><small>Included with each message on this thread. Saved locally when you send. Clear to omit from future requests.</small></div>
+    <div id="chatDetails"><p id="chatPath"></p><small>Exact text sent to the CLI. The CLI may add its own instructions. No shared posts, files or other threads are included automatically.</small><pre id="chatPrompt"></pre></div>
+  </div>
+  <footer class="row"><button class="end" id="chatClose">Close</button><button id="chatApply" class="primary">Apply to next message</button></footer>
+</dialog>
 <dialog id="connectionDialog" aria-labelledby="connectionTitle">
   <header class="row"><h1 id="connectionTitle" class="row">Connections</h1><button id="connectionClose" aria-label="Close connections">×</button></header>
   <div class="scroll">
@@ -263,6 +308,8 @@
   <footer class="row"><button id="discard" class="danger">Discard…</button><button id="back" class="end">Cancel</button><button id="next" class="primary">Preview</button></footer>
 </dialog>
 <div id="notice" role="status" hidden></div>
+<script nonce="__NONCE__">__MARKED__
+</script>
 <script nonce="__NONCE__">__JS__</script>
 </body>
 </html>

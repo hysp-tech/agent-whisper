@@ -15,6 +15,7 @@ import (
 	_ "embed"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/cgo"
 	"strings"
@@ -40,7 +41,31 @@ var css string
 //go:embed app.js
 var js string
 
+//go:embed third_party/marked/marked.umd.js
+var markedJS string
+
+//go:embed third_party/marked/LICENSE.md
+var markedLicense string
+
+//go:embed artifacts.js
+var artifactsJS string
+
+//go:embed workspace.js
+var workspaceJS string
+
+//go:embed conversation.js
+var conversationJS string
+
 func Run(p project.Project, thread string) error {
+	// Finder typically supplies only system paths. Include common user and
+	// Homebrew installs for CLI discovery and their interpreter shims.
+	if LaunchedAsApp() {
+		paths := []string{os.Getenv("PATH"), "/opt/homebrew/bin", "/usr/local/bin"}
+		if home, err := os.UserHomeDir(); err == nil {
+			paths = append(paths, filepath.Join(home, ".local", "bin"))
+		}
+		os.Setenv("PATH", strings.Join(paths, ":"))
+	}
 	if thread != "" && thread != "." && !sac.ValidLabel(thread) {
 		return errors.New("invalid thread")
 	}
@@ -48,7 +73,11 @@ func Run(p project.Project, thread string) error {
 	defer s.shutdown()
 	h := cgo.NewHandle(s)
 	defer h.Delete()
-	page := strings.NewReplacer("__NONCE__", rand.Text(), "__CSS__", css, "__JS__", js).Replace(html)
+	page := strings.NewReplacer(
+		"__NONCE__", rand.Text(), "__CSS__", css,
+		"__MARKED__", "/*!\n"+markedLicense+"*/\n"+markedJS,
+		"__JS__", artifactsJS+"\n"+workspaceJS+"\n"+conversationJS+"\n"+js,
+	).Replace(html)
 	body := C.CString(page)
 	defer C.free(unsafe.Pointer(body))
 	applyDockIcon()

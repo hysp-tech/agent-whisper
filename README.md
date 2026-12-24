@@ -8,7 +8,7 @@ Continue a piece of work in another agent without starting the conversation over
 
 GhostPlex implements **Shared Agent Context (SAC)**, an open draft protocol for exchanging working context between independent agents. A **thread belongs to the work**, not to the tool that started it. Each agent can find what others shared, read what changed, and add its own contribution. The user decides where the work goes next.
 
-GhostPlex includes a CLI, a macOS dashboard and a local MCP server written in Go. It runs over stdio and stores entries in SQLite. No account, model API, embedding service, or GhostVault installation is needed. **Only published context is visible.** Connecting a client does not import its existing conversations, sync code, or wake another agent.
+GhostPlex includes a CLI, a macOS dashboard and a local MCP server written in Go. It runs over stdio and stores entries in SQLite. Sharing context needs no account, model API, embedding service or GhostVault installation. **MCP clients see only published context.** Optional private chat and dispatch use your signed-in agent CLIs. Connecting a client does not import its existing conversations, sync code, or wake another agent.
 
 GhostPlex is part of **GHOST**, the open-source family from [The Hybrid Society Project (HYSP)](https://hysp.org/). Ghost runs independent agents. GhostVault gives them persistent memory. GhostPlex lets them share selected context without merging their histories.
 
@@ -96,6 +96,8 @@ ghostplex desktop export    # start on a specific thread
 ```
 
 A Mac disk image also includes **GhostPlex.app**. Drag it to Applications and open it. If the current folder is not a GhostPlex project, the app reopens the last project or asks you to choose one.
+
+**Chat with Mira.** Open a thread and choose **Private chat**. Pick **Codex CLI** or **Claude Code**, then send a message. Replies render Markdown, code, static HTML previews and embedded images. Choose **Workspace ↗** on a reply to keep the artifact beside your chat. **Request revision** attaches the selected version to your next message. **Compare** shows source changes, and **Save As…** exports the selected version to your Mac. Switch the CLI before your next message to continue in the same thread. **View context** shows what GhostPlex will send, including the optional pin and recent conversation. Each send starts a fresh text-only CLI run and may incur provider charges. No MCP connection is needed. Nothing appears in **Shared context** unless you choose to share a reply and publish the draft. [Private chat setup and limits](docs/setup.md#private-chat-with-mira)
 
 Open **Connections** in the sidebar to connect or test Claude Code, Codex, Cursor and Gemini CLI for this project. **Test** lists the tools on a fresh local GhostPlex server. It doesn’t show whether a running chat has loaded them.
 

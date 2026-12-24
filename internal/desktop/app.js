@@ -187,13 +187,17 @@ function presence(v,a) {
   line.title = 'Availability checks PATH, not sign-in. Recent activity means a post or prompt check in the last 15 minutes.';
   return line;
 }
+function openRun(r) {
+  if (r.Stage === 'chat') return chat.open(r.Thread);
+  showHandoff(r.Thread,r.Rev);
+}
 function renderRuns(v) {
   $('runList').hidden = !v.Runs?.length;
   $('runs').replaceChildren(...(v.Runs || []).map(r => {
-    const b = button(null, () => showHandoff(r.Thread,r.Rev),'runLink');
+    const b = button(null, () => openRun(r),'runLink');
     const title = el('div','row');
     title.append(avatar(r.Agent),el('strong','',`${displayName(r.Agent)} · ${r.Stage}`));
-    b.append(title,el('small','',`#${r.Thread} · r${r.Rev}`),
+    b.append(title,el('small','',r.Stage === 'chat' ? `#${r.Thread} · private` : `#${r.Thread} · r${r.Rev}`),
       el('small',activeRun(r) ? 'fresh' : '',r.DraftID ? `Returned draft #${r.DraftID}` : r.State));
     b.title = `Started ${stamp(r.Started)} · ${r.Message || r.State}`;
     if (r.State === 'running') {
@@ -287,8 +291,8 @@ function dispatchPanel(v,agent,pending) {
   const run = v.Runs?.find(r => r.Agent === agent.Name);
   if (run && activeRun(run)) {
     const here = run.Thread === v.Thread && run.Rev === v.HandoffRev;
-    panel.append(el('h2','',`${agent.Name} · ${run.State}`),el('small','',`#${run.Thread} r${run.Rev} · ${run.Stage} · started ${stamp(run.Started)}`));
-    if (!here) panel.append(button('View active run',() => showHandoff(run.Thread,run.Rev)));
+    panel.append(el('h2','',`${agent.Name} · ${run.State}`),el('small','',`#${run.Thread} · ${run.Stage} · started ${stamp(run.Started)}`));
+    if (!here) panel.append(button('View active run',() => openRun(run)));
     else if (run.State === 'running') {
       panel.append(el('p','note','Waiting for a private draft. The card stays here until you publish a response.'),
         button('Stop run',() => mark('stopRun',{Token:run.ID},'Stop requested.')));
@@ -745,7 +749,7 @@ function renderThreads(v, timeline) {
   $('threads').replaceChildren();
   $('archivedThreads').replaceChildren();
   for (const t of v.Threads) {
-    const b = button(null, () => navigate(t.Name), 'row');
+    const b = button(null, () => page === 'chat' ? chat.open(t.Name) : navigate(t.Name), 'row');
     const marker = el('span',t.Pinned ? 'pin' : 'hash',t.Pinned ? '★' : '#');
     if (t.Pinned) marker.title = 'Pinned';
     b.append(marker,el('span','',t.Name),el('span','rev end','r'+t.Head));
@@ -896,7 +900,7 @@ function threadDialog(action, v = state, copy = '') {
       update();
     }
     close();
-    if (create) await navigate(args.Thread);
+    if (create) await (page === 'chat' && !copy ? chat.open(args.Thread) : navigate(args.Thread));
     if (result?.draft_id) await openDraft(result.draft_id,post);
     if (!create) await refresh();
     if (!result?.draft_id) notify(create ? `Created #${args.Thread}.` : action === 'subscriptions' ? 'Follow settings saved.' : 'Thread settings saved.');
@@ -919,6 +923,11 @@ $('follow').onclick = () => threadDialog('subscriptions');
 
 function render(v) {
   const inbox = !!v.Inbox.Filter, board = !!v.Board, flows = !!v.Workflow, wide = board || flows;
+  const chatting = !!v.Conversation;
+  document.body.classList.toggle('chatting',chatting);
+  $('privateChat').hidden = !chatting;
+  $('toggleChat').hidden = inbox || wide || !!v.HandoffRev;
+  $('toggleChat').textContent = chatting ? 'Shared context' : 'Private chat';
   document.body.classList.toggle('inbox',inbox);
   document.body.classList.toggle('board',wide);
   document.body.classList.toggle('inspecting',wide && !!v.HandoffRev);
@@ -930,13 +939,13 @@ function render(v) {
   $('boardView').hidden = !board;
   $('flowView').hidden = !flows;
   $('newFlow').hidden = !flows;
-  $('feed').hidden = wide && !v.HandoffRev;
+  $('feed').hidden = chatting || (wide && !v.HandoffRev);
   $('unseen').textContent = v.Inbox.New;
   $('unseen').hidden = !v.Inbox.New;
   $('inbox').title = `${v.Inbox.New} new posts · ${v.Inbox.Waiting} waiting · ${v.Inbox.Results} results to review`;
   $('reviewResults').hidden = inbox || !v.Inbox.Results;
   $('reviewResults').textContent = `${v.Inbox.Results} ${v.Inbox.Results === 1 ? 'result' : 'results'} to review`;
-  $('assign').hidden = inbox || flows;
+  $('assign').hidden = chatting || inbox || flows;
   $('filters').hidden = !inbox;
   $('markAll').hidden = true;
   $('manageAgents').disabled = $('connections').disabled = false;
@@ -946,7 +955,7 @@ function render(v) {
   renderRuns(v);
   $('title').textContent = flows ? 'Workflows' : board ? 'Workspace board' : inbox ? 'Inbox' : '# ' + literal(v.Thread);
   $('head').textContent = board ? '' : inbox ? 'All threads' : 'r' + v.Head;
-  $('head').hidden = wide;
+  $('head').hidden = wide || chatting;
   $('assign').disabled = false;
   $('setup').hidden = !!v.Agents?.some(a => a.CanAssign);
   $('assign').title = 'Draft a targeted handoff';
@@ -964,6 +973,7 @@ function render(v) {
   if (!v.Pending) $('queue').append(empty('No drafts to review.'));
 
   $('response').replaceChildren();
+  if (chatting) return chat.render(v);
   if (wide) {
     if (flows) renderWorkflow(v); else renderBoard(v);
     if (!v.HandoffRev) return;
@@ -1043,7 +1053,7 @@ async function refresh(reset = false) {
   try {
     const params = page === 'flows' ? {Workflow:workflowName,HandoffRev:exchange} : page === 'board' ? {Board:boardQuery(),HandoffRev:exchange} : page === 'inbox' ? {InboxFilter:filter,InboxBefore:inboxPages.at(-1)} :
       {HandoffRev:exchange,Before:historyPages.at(-1),HandoffsBefore:handoffPages.at(-1)};
-    const v = await call('snapshot', {Thread:thread,...params});
+    const v = await call('snapshot', {Thread:thread,Private:page === 'chat',...params});
     if (id !== sequence) return;
     if (reset || JSON.stringify(v) !== JSON.stringify(state)) {
       const switched = state?.Inbox.Filter !== v.Inbox.Filter || (page === 'thread' && state?.Thread !== v.Thread);
@@ -1403,8 +1413,11 @@ function compose({to,thread,reference = '',workflow,replace,lockRecipient,slug,t
     $('reference').textContent = lockRecipient
       ? ($('recipient').value ? 'Write a new brief. Discarded text is not retained.' : `Enable handoffs for ${to} in Connections before replacing this assignment.`)
       : 'Review the published briefs and reports. Shorten to fit 4096 bytes; preserve source revisions.';
-  } else $('brief').rows = 6;
-  formatBrief(!workflow);
+  } else {
+    $('brief').rows = 6;
+    if (text) $('brief').value = text;
+  }
+  formatBrief(!workflow && !text);
   $('compose').showModal();
   $('compose').querySelector('.scroll').scrollTop = 0;
 }
@@ -1566,5 +1579,6 @@ $('discard').onclick = () => mode('discard');
 // A double click on Preview must not also approve the newly displayed version.
 $('next').onclick = e => { if (e.detail <= 1) act({edit:'preview',approve:'publish',discard:'discard'}[phase]); };
 $('text').oninput = updateControls;
+const chat = initConversation();
 refresh();
 setInterval(() => { if (!polling && !busy && !document.querySelector('dialog[open]') && !document.hidden) refresh(); },2000);

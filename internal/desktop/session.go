@@ -31,6 +31,10 @@ type session struct {
 type request struct {
 	Action, Thread, To string
 	Client, Mode       string
+	Private            bool
+	Revision           *artifactRevision
+	Panel              *artifactPanel
+	Model, Pin         string
 	Status             string
 	Background         string
 	Revisions          []int64
@@ -65,6 +69,7 @@ type view struct {
 	MuseApp      bool
 	Agents       []agent
 	Runs         []runStatus
+	Conversation *conversation `json:",omitempty"`
 }
 
 // Deliberately omit observation internals (probe state, session cursors).
@@ -89,6 +94,12 @@ func (s *session) snapshot(ctx context.Context, r request) (view, error) {
 		return view{}, err
 	}
 	v := view{Project: filepath.Base(s.project.Root), Root: s.project.Root, Space: s.project.Space, Activity: snap.Activity, Runs: runs}
+	if r.Private {
+		v.Conversation, err = s.conversation(ctx, v.Thread, 0)
+		if err != nil {
+			return view{}, err
+		}
+	}
 	for _, a := range snap.Agents {
 		item := agent{Name: a.Name, Thread: a.Thread, Access: string(a.Access), Checked: a.Observation.Checked, Seen: a.Observation.Seen}
 		item.MCP, item.HookMissing = a.Access, a.HookMissing
@@ -261,6 +272,17 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 		return s.applyConnection(ctx, r.Token, r.Code)
 	case "snapshot":
 		return s.snapshot(ctx, r)
+	case "chatPanel":
+		return nil, s.savePanel(ctx, r.Thread, r.Panel)
+	case "chatFamily":
+		return s.artifactFamily(ctx, r.Thread, r.ID, r.Before)
+	case "chatHistory":
+		if r.Before < 1 {
+			return nil, errors.New("select an older page")
+		}
+		return s.conversation(ctx, r.Thread, r.Before)
+	case "chatPreview", "chatSend":
+		return s.chat(ctx, r)
 	case "previewRun":
 		return s.previewRun(ctx, r)
 	case "cancelRunPreview":

@@ -126,30 +126,43 @@ func (s *session) startRun(ctx context.Context, r request) error {
 		lock.Close()
 		return errors.New("run details changed; preview again")
 	}
+	proj := s.project
+	s.launch(runStatus{Agent: p.Agent, Thread: p.Thread, Rev: p.Rev, Stage: p.Stage}, lock, func(ctx context.Context, status *runStatus) {
+		draft, err := p.execute(ctx, proj)
+		status.finish(ctx, err, "drafted")
+		status.DraftID = draft.ID
+	})
+	return nil
+}
+
+func (status *runStatus) finish(ctx context.Context, err error, success string) {
+	switch {
+	case err == nil:
+		status.State = success
+	case errors.Is(ctx.Err(), context.Canceled):
+		status.State = "cancelled"
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		status.State = "timed out"
+	default:
+		status.State, status.Message = "failed", err.Error()
+	}
+}
+
+// Both chat and dispatch use the same per-harness slot, timeout and Stop action.
+func (s *session) launch(status runStatus, lock *os.File, work func(context.Context, *runStatus)) {
 	if s.jobs == nil {
 		s.jobs = make(map[string]*job)
 	}
 	runCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	status := runStatus{ID: rand.Text(), Agent: p.Agent, Thread: p.Thread, Rev: p.Rev, Stage: p.Stage, State: "running", Started: time.Now()}
+	status.ID, status.State, status.Started = rand.Text(), "running", time.Now()
 	done := make(chan runStatus, 1)
-	s.jobs[p.Agent] = &job{status: status, cancel: cancel, done: done}
-	go func(project project.Project) {
+	s.jobs[status.Agent] = &job{status: status, cancel: cancel, done: done}
+	go func() {
 		defer cancel()
-		draft, err := p.execute(runCtx, project)
-		switch {
-		case err == nil:
-			status.State, status.DraftID = "drafted", draft.ID
-		case errors.Is(runCtx.Err(), context.Canceled):
-			status.State = "cancelled"
-		case errors.Is(runCtx.Err(), context.DeadlineExceeded):
-			status.State = "timed out"
-		default:
-			status.State, status.Message = "failed", err.Error()
-		}
+		work(runCtx, &status)
 		lock.Close()
 		done <- status
-	}(s.project)
-	return nil
+	}()
 }
 
 func (p *dispatchPlan) execute(ctx context.Context, proj project.Project) (sac.Proposal, error) {

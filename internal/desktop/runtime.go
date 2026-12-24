@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -45,6 +47,29 @@ func runtimeFor(name string, readProject bool) (adapter, bool) {
 		}, unwrap: func(b []byte) (string, error) { return string(b), nil }}, true
 	}
 	return adapter{}, false
+}
+
+var chatModel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$`)
+
+func chatAdapter(name, model string) (adapter, error) {
+	a, ok := runtimeFor(name, false)
+	if !ok {
+		return adapter{}, errors.New("choose Codex CLI or Claude Code")
+	}
+	var options []string
+	pos := len(a.args)
+	if name == "codex" {
+		pos-- // Keep the stdin marker last.
+		options = append(options, "--no-read-memories")
+	}
+	if model != "" {
+		if !chatModel.MatchString(model) {
+			return adapter{}, errors.New("enter a model ID or leave it blank for CLI default")
+		}
+		options = append(options, "--model", model)
+	}
+	a.args = slices.Insert(a.args, pos, options...)
+	return a, nil
 }
 
 func claudeText(data []byte) (string, error) {

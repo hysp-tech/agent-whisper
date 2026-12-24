@@ -10,15 +10,50 @@
 @end
 
 @implementation GhostPlexWindow
+// The page supplies bytes and a suggested name, never a destination. Export
+// the original source, not the sandboxed preview or the surrounding chat.
+- (void)saveArtifact:(WKScriptMessage *)message reply:(void (^)(id, NSString *))reply {
+    NSDictionary *item = message.body;
+    NSString *name = item[@"name"], *source = item[@"source"];
+    if (![name isKindOfClass:NSString.class] || name.length > 100 ||
+        ![name isEqualToString:name.lastPathComponent] || ![source isKindOfClass:NSString.class] || source.length > 131072) {
+        reply(nil, @"Invalid artifact");
+        return;
+    }
+    NSData *data = [item[@"encoding"] isEqual:@"base64"]
+        ? [[[NSData alloc] initWithBase64EncodedString:source options:0] autorelease]
+        : [source dataUsingEncoding:NSUTF8StringEncoding];
+    if (!data) { reply(nil, @"Invalid image data"); return; }
+    NSSavePanel *panel = [NSSavePanel savePanel];
+    panel.nameFieldStringValue = name;
+    panel.message = @"Save the original artifact. Scripts and external content blocked in preview may run if opened elsewhere.";
+    [panel beginSheetModalForWindow:message.webView.window completionHandler:^(NSModalResponse result) {
+        if (result != NSModalResponseOK) { reply(@NO, nil); return; }
+        NSError *error = nil;
+        if (![data writeToURL:panel.URL options:NSDataWritingAtomic error:&error]) {
+            reply(nil, error.localizedDescription);
+        } else {
+            reply(@YES, nil);
+        }
+    }];
+}
 - (void)webView:(WKWebView *)view decidePolicyForNavigationAction:(WKNavigationAction *)action
  decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
-    // Only the initial in-memory document, never links, drops or subframes.
-    BOOL local = action.targetFrame.mainFrame && [action.request.URL.absoluteString isEqualToString:@"about:blank"];
+    // In-memory dashboard and sandboxed inline previews only. No links,
+    // redirects, file URLs or new windows. The bridge stays main-frame only.
+    NSString *url = action.request.URL.absoluteString;
+    BOOL local = action.targetFrame && (action.targetFrame.mainFrame
+        ? [url isEqualToString:@"about:blank"] : [url isEqualToString:@"about:srcdoc"]);
     decide(local ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message
             replyHandler:(void (^)(id, NSString *))reply {
+    if (message.frameInfo.mainFrame && [message.name isEqualToString:@"saveArtifact"] &&
+        [message.body isKindOfClass:NSDictionary.class]) {
+        [self saveArtifact:message reply:reply];
+        return;
+    }
     if (!message.frameInfo.mainFrame || ![message.body isKindOfClass:NSString.class]) {
         reply(nil, @"Invalid dashboard request");
         return;
@@ -82,7 +117,8 @@ void showDashboard(uintptr_t session, const char *html) {
         WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
         config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
         [config.userContentController addScriptMessageHandlerWithReply:bridge contentWorld:WKContentWorld.pageWorld name:@"ghostplex"];
-        NSRect screen = NSScreen.mainScreen.visibleFrame;
+        [config.userContentController addScriptMessageHandlerWithReply:bridge contentWorld:WKContentWorld.pageWorld name:@"saveArtifact"];
+    NSRect screen = NSScreen.mainScreen.visibleFrame;
         NSRect frame = NSMakeRect(0, 0, MIN(1240, screen.size.width - 44), MIN(810, screen.size.height - 72));
         NSWindow *window = [[NSWindow alloc] initWithContentRect:frame
             styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
