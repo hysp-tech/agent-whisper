@@ -353,57 +353,149 @@ $('dispatch').oncancel = e => { e.preventDefault(); finishPreview(false); };
 $('cancelRun').onclick = () => finishPreview(false);
 $('startRun').onclick = e => { if (e.detail <= 1) finishPreview(true); };
 
-// Freeze the revision while the user switches apps. Never access the clipboard
-// or splice a brief into the tool prompt for Muse Code.
-function museRelay(v, brief, pending) {
-  if (busy) return;
-  const dialog = $('museDialog'), text = $('museText'), status = $('museStatus'), save = $('saveMuse');
-  $('museTarget').textContent = `#${v.Thread} · handoff r${brief.rev}`;
-  $('museRequest').textContent = pending ? 'Ask Muse to accept or decline with a reason, without doing the work.' :
-    'Authorize work separately. Ask for evidence only after the work is complete.';
-  $('museBrief').value = literal(JSON.stringify(brief.text));
-  $('selectMuseBrief').onclick = () => { $('museBrief').focus(); $('museBrief').select(); };
-  $('museDecision').hidden = !pending;
-  $('museLabel').textContent = pending ? 'Reason for the decision' : 'Completion report and evidence';
-  $('museError').hidden = true;
-  status.value = text.value = '';
-  function update() {
-    const bytes = new TextEncoder().encode('[Manually relayed from Muse] '+text.value).length;
-    const hint = bytes > 4096 ? 'Shorten the reply.' : pending && !status.value ? 'Choose a decision.' :
-      !text.value.trim() ? (pending ? 'Paste the reason.' : 'Paste the report and evidence.') : '';
-    $('museBytes').textContent = `${hint || 'Review before publishing.'} ${bytes} / 4096 bytes including the manual attribution.`;
-    save.disabled = busy || !!hint;
-    text.disabled = status.disabled = $('cancelMuse').disabled = busy;
+// Freeze the handoff and base across app switches. A late bridge response
+// must never replace a newer preview or populate a different open dialog.
+function openCapsule(v, brief, pending, importing) {
+  const dialog = $('capsuleDialog');
+  if (busy || dialog.open) return;
+  const args = {Thread:v.Thread,To:brief.to,HandoffRev:brief.rev,Base:v.Head};
+  const name = displayName(brief.to), description = v.Threads.find(t => t.Name === v.Thread)?.Description;
+  const scope = $('capsuleScope'), background = $('capsuleBackground'), text = $('capsuleText'), copy = $('copyCapsule');
+  const body = $('capsuleReply'), mode = $('replyMode'), status = $('replyStatus'), save = $('saveReply');
+  const selected = new Set(), pages = [0];
+  let generation = 0, timer, closed = false;
+  $('capsuleTarget').replaceChildren(avatar(brief.to),el('strong','',name),el('span','channel','#'+v.Thread),
+    el('span','rev',`r${brief.rev} · head r${v.Head}`),el('span','tag kind',pending ? 'Decision only' : 'Report only'));
+  scope.value = 'recent';
+  scope.querySelector('[value=full]').disabled = v.Head > 200;
+  scope.querySelector('[value=full]').textContent = v.Head > 200 ? 'Full thread · exceeds 200 posts' : `Full thread · ${v.Head} posts`;
+  mode.value = 'structured';
+  status.value = body.value = background.value = text.value = '';
+  $('useDescription').hidden = !description;
+  $('useDescription').onclick = () => {
+    background.value = [background.value,description].filter(Boolean).join('\n');
+    background.focus();
+    preview();
+  };
+  function feedback(message, failed = false) {
+    $('capsuleFeedback').textContent = literal(message);
+    $('capsuleFeedback').classList.toggle('failed',failed);
   }
+  function fail(e) {
+    feedback(e.message.startsWith('revision_conflict:') ? 'The thread changed or a reply is waiting. Reopen the handoff and review it before trying again.' : e.message,true);
+  }
+  async function loadPage() {
+    const request = pages.at(-1);
+    $('capsulePosts').replaceChildren();
+    $('capsulePages').replaceChildren();
+    try {
+      const posts = await call('capsulePosts',{...args,Before:request});
+      if (closed || pages.at(-1) !== request) return;
+      const first = posts[0]?.rev;
+      for (const e of posts.reverse()) {
+        const label = el('label','row'), box = el('input'), info = el('div');
+        box.type = 'checkbox';
+        box.disabled = e.rev === brief.rev;
+        box.checked = box.disabled || selected.has(e.rev);
+        box.onchange = () => { if (box.checked) selected.add(e.rev); else selected.delete(e.rev); preview(); };
+        info.append(el('strong','',`r${e.rev} · ${route(e.agent,e.to)} · ${kind(e.kind,e.handoff_rev,e.status)}`),el('div','excerpt',e.text.slice(0,140)));
+        label.append(box,info);
+        $('capsulePosts').append(label);
+      }
+      $('capsulePosts').scrollTop = 0;
+      pager('capsulePages',pages,first > 1 ? first : 0,loadPage);
+    } catch (e) { if (!closed && !importing) fail(e); }
+  }
+  function preview(delay = 0) {
+    const id = ++generation;
+    clearTimeout(timer);
+    feedback('Preparing preview…');
+    text.value = $('capsuleCount').textContent = '';
+    $('capsuleWarning').hidden = copy.disabled = true;
+    timer = setTimeout(async () => {
+      try {
+        const result = await call('capsulePreview',{...args,Mode:scope.value,Background:background.value,Revisions:[...selected]});
+        if (id !== generation) return;
+        text.value = result.Text;
+        text.scrollTop = 0;
+        $('capsuleCount').textContent = `${result.Count + 1} of ${v.Head} posts · ${new TextEncoder().encode(text.value).length.toLocaleString()} bytes`;
+        $('capsuleWarning').textContent = result.Warning;
+        $('capsuleWarning').hidden = !result.Warning;
+        copy.disabled = false;
+        feedback('Only the preview is copied. Nothing is sent automatically.');
+      } catch (e) { if (id === generation) fail(e); }
+    },delay);
+  }
+  scope.onchange = () => {
+    $('capsuleSelection').hidden = scope.value !== 'selected';
+    if (scope.value === 'selected') loadPage();
+    preview();
+  };
+  $('capsuleSelection').hidden = true;
+  background.oninput = () => preview(160);
+  copy.onclick = () => {
+    if (copy.disabled || !text.value) return;
+    text.focus(); text.select();
+    let copied = false;
+    try { copied = document.execCommand('copy'); } catch (_) { /* Leave the preview selected for ⌘C. */ }
+    feedback(copied ? `Copied. Paste into ${name}, then choose Import reply.` : 'Preview selected. Press ⌘C to copy.');
+  };
+  function updateReply() {
+    const manual = mode.value === 'manual';
+    $('replyDecision').hidden = !manual || !pending;
+    $('replyLabel').textContent = manual ? (pending ? 'Reason for the decision' : 'Completion report and evidence') : 'Complete reply, including the header';
+    const bytes = new TextEncoder().encode(`[Manually relayed from ${name}] ${body.value}`).length;
+    $('replyHint').textContent = manual
+      ? `${pending && !status.value ? 'Choose the agent’s decision above. ' : ''}${bytes} / 4096 bytes including attribution.`
+      : 'The agent, thread, revision and status will be checked before saving.';
+    save.disabled = busy || !body.value.trim() || (manual && (bytes > 4096 || (pending && !status.value)));
+    for (const node of [mode,status,body,$('shareTab'),$('importTab'),$('closeCapsule')]) node.disabled = busy;
+  }
+  function step(reply) {
+    importing = reply;
+    ++generation;
+    clearTimeout(timer);
+    $('shareTab').setAttribute('aria-pressed',!reply);
+    $('importTab').setAttribute('aria-pressed',reply);
+    $('capsuleShare').hidden = copy.hidden = reply;
+    $('capsuleImport').hidden = save.hidden = !reply;
+    if (reply) { feedback('Save a private draft for review.'); updateReply(); body.focus(); } else preview();
+    dialog.querySelector('.scroll').scrollTop = 0;
+  }
+  $('shareTab').onclick = () => step(false);
+  $('importTab').onclick = () => step(true);
+  mode.onchange = status.onchange = body.oninput = () => { feedback(''); updateReply(); };
   function close() {
+    closed = true;
+    ++generation;
+    clearTimeout(timer);
     dialog.close();
-    text.value = $('museBrief').value = '';
-    save.onclick = null;
+    body.value = text.value = background.value = '';
+    $('capsulePosts').replaceChildren();
+    $('capsulePages').replaceChildren();
   }
-  status.onchange = text.oninput = update;
+  $('closeCapsule').onclick = close;
   dialog.oncancel = e => { e.preventDefault(); if (!busy) close(); };
-  $('cancelMuse').onclick = close;
   save.onclick = async e => {
-    if (busy || e.detail > 1 || save.disabled) return;
+    if (busy || save.disabled || e.detail > 1) return;
     busy = true;
-    update();
+    updateReply();
     let proposal;
     try {
-      proposal = await call('museReply',{Thread:v.Thread,HandoffRev:brief.rev,Base:v.Head,
-        Status:pending ? status.value : 'completed',Text:text.value});
+      proposal = await call('capsuleReply',{...args,Mode:mode.value,Text:body.value,Status:pending ? status.value : 'completed'});
     } catch (err) {
-      $('museError').textContent = literal(err.message)+' Copy your reply before closing and check the handoff again.';
-      $('museError').hidden = false;
-      $('museError').scrollIntoView({block:'nearest'});
+      fail(err);
       return;
-    } finally { busy = false; update(); }
+    } finally {
+      busy = false;
+      updateReply();
+    }
     close();
     await openDraft(proposal.draft_id,true);
     refresh();
   };
-  update();
   dialog.showModal();
-  dialog.querySelector('.scroll').scrollTop = 0;
+  step(importing);
 }
 
 let promptDestination;
@@ -429,21 +521,27 @@ function responsePanel(v, status) {
     else panel.append(button('Mark result reviewed', () => mark('reviewResult',
       {Thread:v.Thread,HandoffRev:brief.rev,ReplyRev:reply.rev},'Reviewed locally. Nothing published.')),
       el('small','','Removes this report from Results only. No reply is sent.'));
-    if (v.Agents?.some(a => a.CanAssign)) {
-      // Reference immutable revisions only, never copy a report into instructions.
-      panel.append(button('Assign follow-up', () => compose({thread:v.Thread,
-        reference:`See #${v.Thread} r${reply.rev} (response to handoff r${brief.rev}).`})));
-    }
+    // Reference immutable revisions only, never copy a report into instructions.
+    panel.append(button('Assign follow-up', () => compose({thread:v.Thread,
+      reference:`See #${v.Thread} r${reply.rev} (response to handoff r${brief.rev}).`})));
     return;
   }
   const agent = v.Agents?.find(a => a.Name === brief.to && a.CanAssign);
   const pending = status === 'pending', claude = brief.to === 'claude', muse = brief.to === 'muse';
   if (agent?.ProjectDrafts && dispatchPanel(v,agent,pending)) return;
   panel.append(el('h2','',pending ? 'Request a response' : 'Request a result'));
-  if (muse && v.MuseApp) {
-    panel.append(button('Muse app · Copy & paste…', () => museRelay(v,brief,pending),'primary'));
-    if (agent?.MCP !== 'MCP review-only') return;
+  if (muse && !v.MuseApp) {
+    panel.append(button('Enable Muse app capsules…',() => openConnections()));
+  } else if (!['user','local'].includes(brief.to)) {
+    const relay = el('div','row relay');
+    relay.append(button('Context Capsule…',() => openCapsule(v,brief,pending,false),'primary'),
+      button('Import reply…',() => openCapsule(v,brief,pending,true)));
+    panel.append(relay,el('small','',`For ${muse ? 'the Muse app' : displayName(brief.to)} or any chat without MCP. Preview the brief and thread context, then copy and paste.`));
   }
+  // Custom labels have no MCP setup. Keep the connection help for supported clients.
+  if (!agent && !['claude','codex','cursor','gemini','muse'].includes(brief.to)) return;
+  if (muse && v.MuseApp && agent?.MCP !== 'MCP review-only') return;
+  panel.append(el('h2','','Connected session · MCP only'));
   const output = el('div');
   const key = `${v.Thread}:${brief.rev}`;
   const chat = v.ChatAccess === 'MCP review-only';
@@ -849,9 +947,9 @@ function render(v) {
   $('title').textContent = flows ? 'Workflows' : board ? 'Workspace board' : inbox ? 'Inbox' : '# ' + literal(v.Thread);
   $('head').textContent = board ? '' : inbox ? 'All threads' : 'r' + v.Head;
   $('head').hidden = wide;
-  $('assign').disabled = !v.Agents?.some(a => a.CanAssign);
-  $('setup').hidden = !$('assign').disabled;
-  $('assign').title = $('assign').disabled ? $('setup').textContent : 'Draft a targeted handoff';
+  $('assign').disabled = false;
+  $('setup').hidden = !!v.Agents?.some(a => a.CanAssign);
+  $('assign').title = 'Draft a targeted handoff';
   renderThreads(v,!inbox && !wide);
   $('count').textContent = v.Pending;
   $('queue').replaceChildren(...(v.Drafts || []).map(d => {
@@ -1034,7 +1132,7 @@ function clientRow(client) {
 function museAppRow(enabled) {
   const row = el('div','client row'), info = el('div','info'), heading = el('div','row');
   heading.append(el('strong','','Muse app'),el('span','tag '+(enabled ? 'completed' : 'neutral'),enabled ? 'Enabled' : 'Copy & paste'));
-  info.append(heading,el('small','','Manually share a brief and paste the reply for review. No MCP access.'));
+  info.append(heading,el('small','','Share a Context Capsule with the Muse app and import a reply. No MCP access.'));
   const toggle = button(enabled ? 'Disable' : 'Enable',async () => {
     if (busy) return;
     busy = toggle.disabled = true;
@@ -1220,7 +1318,10 @@ function assignmentFields() {
   return {Objective:$('objective').value + ref, Constraints:$('constraints').value, Evidence:$('evidence').value};
 }
 function updateAssignment() {
-  const recipient = $('recipient').value;
+  const custom = $('recipient').value === ':capsule';
+  $('customAgent').hidden = !custom;
+  const recipient = custom ? $('capsuleAgent').value.trim().toLowerCase() : $('recipient').value;
+  assignment.to = recipient;
   if ($('recipientIcon').dataset.name !== recipient) {
     $('recipientIcon').dataset.name = recipient;
     $('recipientIcon').hidden = !recipient;
@@ -1247,13 +1348,15 @@ function updateAssignment() {
   let hint = '';
   if (busy) hint = 'Saving draft…';
   else if (!$('recipient').value) hint = assignment.lockRecipient ? 'Reconnect the assigned agent.' : 'Choose an agent.';
+  else if (custom && (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(recipient) || ['user','local'].includes(recipient))) hint = 'Enter an agent label, e.g. research-bot (1–64 characters).';
+  else if (custom && recipient === 'muse' && !state.MuseApp) hint = 'Enable Muse app in Connections to use capsules with Muse.';
   else if (!existing && !assignment.slug) hint = 'Enter a valid new thread name.';
   else if (f.Text === undefined && !nonblank($('objective').value)) hint = 'Enter an objective.';
   else if (f.Text !== undefined && !nonblank($('brief').value)) hint = 'Write a brief.';
   else if (bytes > 4096) hint = `Shorten the brief by ${bytes - 4096} byte${bytes === 4097 ? '' : 's'}.`;
   $('saveHint').textContent = hint;
   $('save').disabled = !!hint;
-  for (const id of ['cancelAssign','recipient','assignThread','slug','structured','plain',...briefFields]) $(id).disabled = busy;
+  for (const id of ['cancelAssign','recipient','capsuleAgent','assignThread','slug','structured','plain',...briefFields]) $(id).disabled = busy;
   if (assignment.workflow) $('assignThread').disabled = true;
   if (assignment.lockRecipient) $('recipient').disabled = true;
 }
@@ -1267,15 +1370,23 @@ function formatBrief(structured) {
 function compose({to,thread,reference = '',workflow,replace,lockRecipient,slug,text} = {}) {
   if (busy || !state) return;
   // Freeze selectable heads when composition starts, even if a poll is in flight.
-  const {Threads,Board,Thread,Agents} = state;
+  const {Threads,Board,Thread} = state, Agents = state.Agents || [];
   assignment = {heads:new Map(Threads.map(t => [t.Name,t.Head])),reference,workflow,replace,lockRecipient};
   const picker = $('assignThread');
   picker.replaceChildren(new Option('＋ New thread',''), ...Threads.map(t => new Option(`#${t.Name} · r${t.Head}`,t.Name)));
   picker.value = thread || (Board ? $('boardThread').value : Thread);
   $('recipient').replaceChildren(new Option('Choose an agent…',''),
     ...Agents.filter(a => a.CanAssign).map(a => new Option(`${displayName(a.Name)} · ${a.Access}`,a.Name)));
+  if (!workflow) {
+    $('recipient').add(new Option('Other agent · Context Capsule',':capsule'));
+    if (!Agents.some(a => a.CanAssign)) $('recipient').value = ':capsule';
+  }
   const preferred = to || (Board && !reference && $('boardAgent').value);
   if (Agents.some(a => a.CanAssign && a.Name === preferred)) $('recipient').value = preferred;
+  else if (!workflow && preferred) {
+    $('recipient').value = ':capsule';
+    $('capsuleAgent').value = preferred;
+  }
   $('reference').hidden = !reference;
   $('reference').textContent = reference ? `Included in the brief: ${reference}` : '';
   $('composeTitle').textContent = reference ? 'Assign follow-up' : 'Assign work';
@@ -1300,12 +1411,12 @@ function compose({to,thread,reference = '',workflow,replace,lockRecipient,slug,t
 $('assign').onclick = () => compose();
 function closeAssignment() {
   $('compose').close();
-  for (const id of [...briefFields,'slug']) $(id).value = '';
+  for (const id of [...briefFields,'slug','capsuleAgent']) $(id).value = '';
   assignment = null;
 }
 $('structured').onclick = () => formatBrief(true);
 $('plain').onclick = () => formatBrief(false);
-for (const id of [...briefFields,'slug']) $(id).oninput = updateAssignment;
+for (const id of [...briefFields,'slug','capsuleAgent']) $(id).oninput = updateAssignment;
 $('assignThread').onchange = $('recipient').onchange = updateAssignment;
 $('compose').oncancel = e => { e.preventDefault(); if (!busy) closeAssignment(); };
 $('cancelAssign').onclick = closeAssignment;
@@ -1317,7 +1428,7 @@ $('save').onclick = async () => {
   try {
     const existing = $('assignThread').value;
     proposal = await call('assign',{Thread:existing || assignment.slug, Base:existing ? assignment.heads.get(existing) : 0,
-      To:$('recipient').value,Workflow:assignment.workflow,Replace:assignment.replace,...assignmentFields()});
+      To:assignment.to,Mode:$('recipient').value === ':capsule' ? 'capsule' : '',Workflow:assignment.workflow,Replace:assignment.replace,...assignmentFields()});
   } catch (e) {
     $('composeWarning').textContent = e.message.startsWith('revision_conflict:')
       ? 'The thread changed. Nothing saved. Copy your brief, cancel and check the latest entries before trying again.'

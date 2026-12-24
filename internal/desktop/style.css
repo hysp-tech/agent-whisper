@@ -60,9 +60,23 @@ article.highlight { background:#fbfaff; box-shadow:inset 3px 0 var(--violet); pa
 .cursor { background:#e8eaf2; color:#36394b }
 .avatar.gemini { background:#f1eeff }
 .avatar.muse { background:#e9f4ff; color:#0067f5 }
-#museBrief { background:var(--paper) }
-#museDialog textarea { font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif }
-#museError { color:#a4323c }
+#capsuleDialog { width:min(688px,90vw) }
+#capsuleDialog .format { margin-top:12px }
+#capsuleDialog .row label { margin-bottom:4px }
+#capsuleDialog textarea { font:14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif }
+#capsuleDialog #capsuleText { background:var(--paper); font:12px/1.55 ui-monospace,Menlo,monospace; min-height:135px }
+#capsuleTarget { flex-wrap:wrap }
+#capsuleAgent { width:100% }
+#capsuleWarning { background:#fff3dc; color:#804416; padding:8px 12px; border-radius:8px; margin-top:8px }
+#capsuleFeedback { margin:0; color:var(--violet) }
+#capsuleFeedback.failed { color:#a4323c }
+#capsulePosts { max-height:175px; overflow:auto; margin-top:8px }
+#capsulePosts label { font-size:12px; margin:0; padding:7px; cursor:pointer; border-radius:6px }
+#capsulePosts label:has(:checked) { background:var(--tint) }
+#capsulePosts input { flex:none; accent-color:var(--violet) }
+#capsulePosts .excerpt { font-weight:400 }
+#response .relay { flex-wrap:wrap; gap:8px; margin-top:10px }
+#response .relay button { margin:0 }
 .accepted { background:#e3efff; color:#255aaf }
 .tag { padding:3px 7px; font-size:11px; line-height:1.3; border-radius:6px; font-weight:560 }
 .kind { background:var(--tint); color:var(--violet) }

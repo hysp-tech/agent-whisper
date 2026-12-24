@@ -62,7 +62,7 @@ func TestMuseAppHandoff(t *testing.T) {
 	}
 	approve(draft.ID, "user")
 	reason := "I can compare these options."
-	reply := request{Action: "museReply", Thread: "main", Base: 1, Status: "accepted", Text: &reason, DesktopPage: sac.DesktopPage{HandoffRev: 1}}
+	reply := request{Action: "capsuleReply", Mode: "manual", To: "muse", Thread: "main", Base: 1, Status: "accepted", Text: &reason, DesktopPage: sac.DesktopPage{HandoffRev: 1}}
 	reject := func(r request) {
 		t.Helper()
 		if _, err := s.handle(ctx, r); err == nil {
@@ -77,7 +77,6 @@ func TestMuseAppHandoff(t *testing.T) {
 	}
 	wrong := reply
 	wrong.Thread = "other"
-	wrong.To = "codex"
 	reject(wrong)
 	early := reply
 	early.Status = "completed"

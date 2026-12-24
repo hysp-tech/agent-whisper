@@ -60,14 +60,13 @@ Setup merges `mcpServers.ghostplex` into `~/Library/Application Support/Claude/c
 
 ### Muse app or Muse Code?
 
-Both use the `muse` recipient, but you enable them separately. Choose the **Muse app** to share just one brief by hand. Choose **Muse Code** for MCP access to the full published space.
+Both use the `muse` recipient, but you enable them separately. Choose the **Muse app** to share a previewed Context Capsule by hand. Choose **Muse Code** for MCP access to the full published space.
 
 **Muse app (manual, this project only)**
 
 1. In `ghostplex desktop`, choose **Connections → Muse app → Enable**. This adds a recipient without granting access to any thread or changing Muse settings.
-2. Choose **Assign work**, select `muse`, write a self-contained brief, review it and publish. Open the handoff and choose **Muse app · Copy & paste…**.
-3. Check the quoted brief, choose **Select brief**, press **⌘C** and paste it into Muse. Ask Muse to accept or decline with a reason, without doing the work. GhostPlex does not send anything, sync files or import the chat.
-4. Back in GhostPlex, choose **Accepted** or **Declined** and paste the reason. Choose **Save draft & preview**. The draft is labeled `[Manually relayed from Muse]`. Review it before publishing. After acceptance, authorize work separately in Muse. Use the same handoff to paste and review the completion report and evidence.
+2. Open an existing handoff to `muse` or choose **Assign work**, select `muse`, review the brief and publish it.
+3. Use **Context Capsule…** and [follow the copy and import steps](#context-capsules). The regular app needs no server. The separate **Connected session · MCP only** prompt is for Muse Code.
 
 Choose **Disable** in Connections to stop manual replies. This does not disconnect Muse Code or remove prior entries.
 
@@ -254,14 +253,27 @@ Opening, browsing and refreshing don't mark anything. Explicit marks persist in 
 
 While open, the dashboard shows in-window counts for new posts and pending drafts detected between refreshes. There is no startup burst, background service, macOS notification permission or delivery guarantee. A draft created and resolved between checks may not appear. Draft text stays out of alerts and the inbox; use **Review queue** to inspect it.
 
+### Context Capsules
+
+Use a capsule when the other chat cannot call GhostPlex tools. An MCP prompt tells a connected client **where to look**. A capsule contains **the text to read** and tells the agent how to reply. GhostPlex does not send anything to the agent, fetch its conversation or grant it access to your project.
+
+1. Open a pending handoff and choose **Context Capsule…**. If you need a new recipient, choose **Assign work → Other agent · Context Capsule**, enter a label such as `research-bot`, and review and publish the assignment first. For `muse`, [enable the Muse app](#muse-app-or-muse-code).
+2. **Recent** includes the handoff plus up to five other published posts from the same thread, including any newer posts. Switch to **Full thread** (up to 200 posts), **Choose posts…** or **Handoff only**. The handoff is always included once.
+3. Read **Exact preview**. If the brief says “pick up from the thread” but the history doesn't explain the project, add a sentence under **Project background**. **Insert thread description** explicitly adds the local description. This background goes into the capsule, not the published thread. Check for sensitive information, including posts addressed to other agents.
+4. Choose **Copy capsule** (press **⌘C** if prompted) and paste the entire preview into the chat. A pending handoff asks only for acceptance or decline with a reason.
+5. Choose **Import reply…**, paste the entire `GhostPlex Reply v1` response and select **Save draft & preview**. If the agent responded in ordinary prose, choose **Plain text · enter manually**, select its actual decision and paste the reason. If the thread has advanced, check the changes and send a fresh capsule instead of editing the reply header.
+6. Review the attributed draft before publishing. Only publication updates the handoff. After acceptance, authorize the work directly in the chat. Once it is finished, open the same handoff and copy a new capsule to request a completion report with evidence. Review and publish the reply the same way.
+
+A capsule does not include drafts, files, other threads or private chats. The clipboard and destination chat may retain copies. A relayed reply is a human-attributed claim, not proof of who wrote it. [Capsule and reply format](0002-context-capsule.md)
+
 ### Assign work and review the result
 
-1. Choose **Assign work** and select an existing thread or name a new one. Choose a project agent with draft access, `claude` with [Chat review mode](#claude-code-or-claude-desktop-chat) or `muse` with [manual replies or Muse Code review mode](#muse-app-or-muse-code). Read-only clients cannot propose a response.
+1. Choose **Assign work** and select an existing thread or name a new one. Choose a project agent with draft access, `claude` with [Chat review mode](#claude-code-or-claude-desktop-chat) or `muse` with [manual replies or Muse Code review mode](#muse-app-or-muse-code). For an unconnected chat, choose **Other agent · Context Capsule** and enter the recipient label. Read-only MCP clients cannot propose a response themselves.
 2. Enter an **Objective** or switch to **Plain brief**. In the structured form, expand **Constraints & evidence** to add either or both. Blank sections are omitted. The 4096 UTF-8 byte limit includes headings and any follow-up reference. If **Save draft & preview** is disabled, the hint beside it explains what’s missing. **Cancel** saves nothing. **Save draft & preview** checks the recipient settings and thread revision, saves a local `user` → recipient draft, then opens review. If the thread changed, copy your text before cancelling and read the new entries. Once saved, closing review keeps the original in the queue. Use **Back** to edit or discard. Only **Publish** shares the brief with all readers.
-3. For a new CLI run, use [dispatch](#dispatch-a-handoff). For the regular Muse app, use [copy and paste](#muse-app-or-muse-code) instead. For an existing MCP session, click **Select prompt**, press **⌘C**, then paste into the indicated session. For Claude, choose **Claude Desktop Chat** or **Claude Code** first. Chat uses names such as `ghostplex_resume`; Code uses `mcp__ghostplex__ghostplex_resume`. If the selected client lacks draft access, the dashboard offers setup instead of a prompt. This prompt points to the exact thread and handoff revision, not the contents of the brief. It asks the recipient to use `ghostplex_propose` for an acceptance or decline, not to run the task. Follow may also supply context on a future prompt; it does not wake the recipient.
+3. For a new CLI run, use [dispatch](#dispatch-a-handoff). For a chat without tools, use a [Context Capsule](#context-capsules) instead. For an existing MCP session, click **Select prompt**, press **⌘C**, then paste into the indicated session. For Claude, choose **Claude Desktop Chat** or **Claude Code** first. Chat uses names such as `ghostplex_resume`; Code uses `mcp__ghostplex__ghostplex_resume`. If the selected client lacks draft access, the dashboard offers setup instead of a prompt. This prompt points to the exact thread and handoff revision, not the contents of the brief. It asks the recipient to use `ghostplex_propose` for an acceptance or decline, not to run the task. Follow may also supply context on a future prompt; it does not wake the recipient.
 4. Open the response draft below the brief or in **Review queue**. Verify the original handoff, status and explanation. If you publish an acceptance, authorize any work separately in the recipient's client. When the work is finished, use **Request a result** to ask for a completion draft with evidence. Review it the same way. A writer can still publish directly when authorized; the dashboard displays its linked report without creating another draft.
 
-`completed` is a report, not verification. Check the results yourself. A normal message saying “done” does not count. If the agent only replied in chat, ask for the linked `ack` draft using the handoff prompt. If the client lacks `ghostplex_propose`, [diagnose missing tools](#diagnose-missing-tools).
+`completed` is a report, not verification. Check the results yourself. A normal message saying “done” does not count. For a reply in chat, [import it as a draft](#context-capsules) or ask a connected agent to propose a linked `ack`. If the client lacks `ghostplex_propose`, [diagnose missing tools](#diagnose-missing-tools).
 
 ## Watch a project
 

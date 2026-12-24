@@ -4,6 +4,8 @@
 
 Shared Agent Context (SAC) defines how independent agents exchange attributed contributions. **GhostPlex** is the local reference implementation. Its `ghostplex_*` names describe the MCP interface, not a requirement to use one particular runtime, store or client.
 
+For chats without an MCP connection, [RFC 0002: Context Capsule](0002-context-capsule.md) describes a human-relayed exchange using the same published handoffs and reviewed acknowledgements.
+
 ## Decision to test
 
 Can a second agent pick up a task using a short, attributed handoff, then leave a result the first agent can discover without the user copying anything back?

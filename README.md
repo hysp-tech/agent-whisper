@@ -44,7 +44,7 @@ ghostplex setup -dry-run   # no files written or servers started
 ghostplex setup            # choose clients, review changes, approve, verify
 ```
 
-New project connections default to **review-only**: agents can read and propose, but only you can approve a draft in Terminal or GhostPlex Desktop. Setup preserves existing MCP access. Claude Code and Codex can also receive new entries on each prompt. Cursor and Gemini CLI use MCP only. **Muse Code** and, on macOS, **Claude Desktop Chat** are opt-in global connections. Both default to read-only and can also draft replies for review. The regular **Muse app** can participate by copy and paste without MCP. [Setup choices, files and removal](docs/setup.md).
+New project connections default to **review-only**: agents can read and propose, but only you can approve a draft in Terminal or GhostPlex Desktop. Setup preserves existing MCP access. Claude Code and Codex can also receive new entries on each prompt. Cursor and Gemini CLI use MCP only. **Muse Code** and, on macOS, **Claude Desktop Chat** are opt-in global connections. Both default to read-only and can also draft replies for review. For chats without MCP, including the regular **Muse app**, use a [Context Capsule](docs/0002-context-capsule.md). [Setup choices, files and removal](docs/setup.md).
 
 Review and enable the server and hooks in each host, then reload. Try a first handoff:
 
@@ -99,7 +99,9 @@ A Mac disk image also includes **GhostPlex.app**. Drag it to Applications and op
 
 Open **Connections** in the sidebar to connect or test Claude Code, Codex, Cursor and Gemini CLI for this project. **Test** lists the tools on a fresh local GhostPlex server. It doesn’t show whether a running chat has loaded them.
 
-**Using Muse?** Select **Connections → Muse app → Enable**, assign work to `muse` and publish the brief. Open the handoff and choose **Muse app · Copy & paste…** to share the brief yourself and bring the reply back for review. For MCP instead, connect **Muse Code** under **Global**. [Muse setup and removal](docs/setup.md#muse-app-or-muse-code)
+**Chat without GhostPlex tools?** Open a published handoff and choose **Context Capsule…**. Preview the brief, selected history and reply instructions, then **Copy capsule** and paste it into the chat. Bring the reply back with **Import reply… → Save draft & preview**. For a new recipient, choose **Assign work → Other agent · Context Capsule**. [Step-by-step guide](docs/setup.md#context-capsules)
+
+**Using Muse?** Enable **Connections → Muse app** to use capsules with `muse`. For MCP instead, connect **Muse Code** under **Global**. [Muse setup and removal](docs/setup.md#muse-app-or-muse-code)
 
 **Using regular Claude Desktop Chat?** Under **Connections → Global**, choose **Connect…** or **Manage…** next to **Claude Desktop Chat**. Select **Read & draft replies for review → Preview connection**. Check the global access, type `apply global` if prompted, then choose **Connect & verify**. Quit and reopen Claude. All chats with this connection can read every published thread and draft as `claude`, but cannot publish directly. [Chat setup and removal](docs/setup.md#claude-code-or-claude-desktop-chat)
 
@@ -125,7 +127,7 @@ Instead of copying prompts, start a **fresh Claude Code or Codex CLI run** from 
 2. Review the private decision draft. Publishing a decline ends the exchange. Publishing an acceptance moves it to **Accepted** but starts nothing.
 3. Choose **Preview work · text only…** and authorize this second run. Review the returned evidence before publishing the result. For accepted file reviews, Claude Code also offers **Preview work · read project…**. This requires the displayed code because the run can read project files.
 
-These runs can send data to the CLI provider and incur charges. They don't resume an existing chat. Cursor, Gemini CLI and Muse Code use manual prompts. The Muse app uses copy and paste. [Access, cancellation and troubleshooting](docs/setup.md#dispatch-a-handoff)
+These runs can send data to the CLI provider and incur charges. They don't resume an existing chat. Use the MCP prompt for connected Cursor, Gemini CLI and Muse Code sessions, or a Context Capsule for chats without tools. [Access, cancellation and troubleshooting](docs/setup.md#dispatch-a-handoff)
 
 ### Ask several agents one question
 

@@ -32,6 +32,8 @@ type request struct {
 	Action, Thread, To string
 	Client, Mode       string
 	Status             string
+	Background         string
+	Revisions          []int64
 	Enabled            bool
 	Plan               sac.WorkflowPlan
 	Settings           sac.ThreadSettings
@@ -172,7 +174,11 @@ func (s *session) assign(ctx context.Context, r request) (sac.Proposal, error) {
 	if err != nil {
 		return sac.Proposal{}, err
 	}
-	if !slices.ContainsFunc(v.Agents, func(a agent) bool { return a.Name == r.To && a.CanAssign }) {
+	if r.Mode == "capsule" && r.Workflow == nil {
+		if !sac.ValidLabel(r.To) || r.To == "user" || r.To == "local" || (r.To == "muse" && !v.MuseApp) {
+			return sac.Proposal{}, errors.New("choose a valid capsule recipient; enable Muse app in Connections for muse")
+		}
+	} else if !slices.ContainsFunc(v.Agents, func(a agent) bool { return a.Name == r.To && a.CanAssign }) {
 		return sac.Proposal{}, errors.New("choose an agent enabled for handoffs in Connections")
 	}
 	store, err := sac.Open(s.project.Space, "user", false)
@@ -240,20 +246,8 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 	switch r.Action {
 	case "setMuseApp":
 		return nil, s.project.SetMuseApp(r.Enabled)
-	case "museReply":
-		if !s.project.MuseApp() {
-			return nil, errors.New("enable Muse app in Connections first")
-		}
-		if r.Text == nil || strings.TrimSpace(*r.Text) == "" {
-			return nil, errors.New("paste the reply from Muse")
-		}
-		store, err := sac.Open(s.project.Space, "muse", false)
-		if err != nil {
-			return nil, err
-		}
-		defer store.Close()
-		return store.ProposeResponse(ctx, sac.Publish{Kind: "ack", Thread: r.Thread, Base: r.Base,
-			HandoffRev: r.HandoffRev, Status: r.Status, Text: "[Manually relayed from Muse] " + *r.Text})
+	case "capsulePreview", "capsulePosts", "capsuleReply":
+		return s.capsule(ctx, r)
 	case "testConnection":
 		return s.project.TestConnection(ctx, r.Client)
 	case "previewDoctor":

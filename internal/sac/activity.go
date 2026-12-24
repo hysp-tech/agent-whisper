@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strings"
 )
 
 // Activity is a local diagnostic view, not part of the MCP protocol. The
@@ -121,38 +122,8 @@ func (s *Store) ReadActivity(ctx context.Context, thread string, preview bool, p
 	if a.Inbox.Filter != "" || ((a.Board != nil || a.Workflow != nil) && a.HandoffRev == 0) {
 		return a, nil
 	}
-	selectEntry := `SELECT thread,rev,agent,kind,CASE WHEN ?1 THEN body ELSE '' END,recipient,created,` + tx.ackColumns() + ` FROM entries WHERE thread=?2`
-	var rows *sql.Rows
-	if a.HandoffRev == 0 {
-		rows, err = tx.QueryContext(ctx, selectEntry+` AND rev<=?3 ORDER BY rev DESC LIMIT ?4`, preview, thread, upper, entries)
-	} else {
-		// Two indexed lookups, not a scan of everything since the brief.
-		q := selectEntry + ` AND rev=?3 AND kind='handoff' AND recipient<>''`
-		if !tx.legacy {
-			q += ` UNION ALL ` + selectEntry + ` AND kind='ack' AND handoff_rev=?3`
-		}
-		rows, err = tx.QueryContext(ctx, q+` ORDER BY rev DESC`, preview, thread, a.HandoffRev)
-	}
-	if err != nil {
+	if err := tx.readEntries(ctx, &a, preview, upper, entries); err != nil {
 		return Activity{}, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		e, err := scan(rows)
-		if err != nil {
-			return Activity{}, err
-		}
-		a.Entries = append(a.Entries, e)
-	}
-	if err := rows.Err(); err != nil {
-		return Activity{}, err
-	}
-	if len(a.Entries) > 0 {
-		a.Head = max(a.Head, a.Entries[0].Rev)
-		slices.Reverse(a.Entries)
-	}
-	if a.HandoffRev != 0 && (len(a.Entries) == 0 || a.Entries[0].Rev != a.HandoffRev) {
-		return Activity{}, errors.New("targeted handoff not found on this thread")
 	}
 	if a.Board != nil || a.Workflow != nil {
 		return a, nil // No thread sidebar or unrelated posts in the inspector.
@@ -177,6 +148,66 @@ func (s *Store) ReadActivity(ctx context.Context, thread string, preview bool, p
 		a.LastPublished[agent] = c
 	}
 	return a, nil
+}
+
+// PublishedExchange reads only the selected handoff and its replies. Capsule
+// previews refresh as the user types; avoid loading the whole desktop inbox,
+// local thread settings or draft queue for each edit.
+func (s *Store) PublishedExchange(ctx context.Context, thread string, rev int64) (Page, error) {
+	if !ValidLabel(thread) || rev < 1 {
+		return Page{}, errors.New("select a published handoff")
+	}
+	tx, err := s.snapshot(ctx)
+	if err != nil {
+		return Page{}, err
+	}
+	defer tx.Rollback()
+	a := Activity{Thread: thread, HandoffRev: rev}
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(rev),0) FROM entries WHERE thread=?`, thread).Scan(&a.Head); err != nil {
+		return Page{}, err
+	}
+	if err := tx.readEntries(ctx, &a, true, 0, 0); err != nil {
+		return Page{}, err
+	}
+	return Page{Head: a.Head, Entries: a.Entries}, nil
+}
+
+func (tx snapshot) readEntries(ctx context.Context, a *Activity, preview bool, upper int64, limit int) error {
+	var err error
+	selectEntry := `SELECT thread,rev,agent,kind,CASE WHEN ?1 THEN body ELSE '' END,recipient,created,` + tx.ackColumns() + ` FROM entries WHERE thread=?2`
+	var rows *sql.Rows
+	if a.HandoffRev == 0 {
+		rows, err = tx.QueryContext(ctx, selectEntry+` AND rev<=?3 ORDER BY rev DESC LIMIT ?4`, preview, a.Thread, upper, limit)
+	} else {
+		// Two indexed lookups, not a scan of everything since the brief.
+		q := selectEntry + ` AND rev=?3 AND kind='handoff' AND recipient<>''`
+		if !tx.legacy {
+			q += ` UNION ALL ` + selectEntry + ` AND kind='ack' AND handoff_rev=?3`
+		}
+		rows, err = tx.QueryContext(ctx, q+` ORDER BY rev DESC`, preview, a.Thread, a.HandoffRev)
+	}
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		e, err := scan(rows)
+		if err != nil {
+			return err
+		}
+		a.Entries = append(a.Entries, e)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(a.Entries) > 0 {
+		a.Head = max(a.Head, a.Entries[0].Rev)
+		slices.Reverse(a.Entries)
+	}
+	if a.HandoffRev != 0 && (len(a.Entries) == 0 || a.Entries[0].Rev != a.HandoffRev) {
+		return errors.New("targeted handoff not found on this thread")
+	}
+	return nil
 }
 
 func (tx snapshot) draftQueue(ctx context.Context, a *Activity, drafts int) error {
@@ -231,4 +262,26 @@ func (tx snapshot) threads(ctx context.Context, selected, marks string, preview 
 		threads = append(threads, t)
 	}
 	return threads, rows.Err()
+}
+
+// PublishedPosts returns only immutable, published entries for a desktop
+// selection. through pins a page while other agents append to the thread.
+func (s *Store) PublishedPosts(ctx context.Context, thread string, through int64, limit int, revisions []int64) ([]Entry, error) {
+	if !ValidLabel(thread) || through < 1 || limit < 1 || limit > 200 || len(revisions) > limit {
+		return nil, errors.New("select at most 200 published posts")
+	}
+	clause := `WHERE thread=? AND rev<=?`
+	args := []any{thread, through}
+	if len(revisions) > 0 {
+		clause += ` AND rev IN (?` + strings.Repeat(",?", len(revisions)-1) + `)`
+		for _, rev := range revisions {
+			args = append(args, rev)
+		}
+	}
+	entries, err := s.list(ctx, clause+` ORDER BY rev DESC LIMIT ?`, append(args, limit)...)
+	if err == nil && len(revisions) > 0 && len(entries) != len(revisions) {
+		return nil, errors.New("check selected revisions")
+	}
+	slices.Reverse(entries)
+	return entries, err
 }

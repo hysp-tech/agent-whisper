@@ -71,7 +71,7 @@
 </main>
 <aside class="scroll">
   <section><h2>Handoffs</h2><div id="handoffs"></div><div id="pages" class="row pager"></div><small>Only a published acknowledgement changes status.</small></section>
-  <section><h2 class="row">Project agents<button class="link end" id="manageAgents" disabled>Manage</button></h2><div id="agents"></div><small id="setup" hidden>Open Connections and enable draft replies or the manual Muse app to assign work.</small><small>Settings and last recorded activity, not online status or proof of receipt.</small></section>
+  <section><h2 class="row">Project agents<button class="link end" id="manageAgents" disabled>Manage</button></h2><div id="agents"></div><small id="setup" hidden>Choose Assign work → Other agent to use a Context Capsule without MCP.</small><small>Settings and last recorded activity, not online status or proof of receipt.</small></section>
 </aside>
 <dialog id="connectionDialog" aria-labelledby="connectionTitle">
   <header class="row"><h1 id="connectionTitle" class="row">Connections</h1><button id="connectionClose" aria-label="Close connections">×</button></header>
@@ -151,22 +151,42 @@
   </div>
   <footer class="row"><button id="cancelPlan" class="end">Cancel</button><button id="savePlan" class="primary">Create drafts</button></footer>
 </dialog>
-<dialog id="museDialog" aria-labelledby="museTitle" spellcheck="false" autocorrect="off" autocapitalize="off">
-  <header class="row"><h1 id="museTitle">Muse app · Copy &amp; paste</h1><span class="rev" id="museTarget"></span></header>
+<dialog id="capsuleDialog" aria-labelledby="capsuleTitle" spellcheck="false" autocorrect="off" autocapitalize="off">
+  <header class="row"><h1 id="capsuleTitle">Context Capsule</h1><span class="rev">v1</span><button class="end" id="closeCapsule" aria-label="Close capsule">×</button></header>
   <div class="scroll">
-    <strong id="museRequest"></strong>
-    <small>Review before pasting into Muse. Only the quoted brief is shown here, not the rest of the thread. Nothing is sent automatically.</small>
-    <textarea id="museBrief" aria-label="Quoted brief" rows="4" readonly></textarea>
-    <button id="selectMuseBrief" class="link">Select brief · ⌘C</button>
-    <div id="museDecision"><label for="museStatus">Muse’s decision</label>
-      <select id="museStatus"><option value="">Choose a decision…</option><option value="accepted">Accepted</option><option value="declined">Declined</option></select>
+    <div id="capsuleTarget" class="row"></div>
+    <div class="format row" role="group" aria-label="Capsule step">
+      <button id="shareTab">1 · Prepare capsule</button><button id="importTab">2 · Import reply</button>
     </div>
-    <label for="museText" id="museLabel"></label>
-    <textarea id="museText" rows="4" placeholder="Paste the reply from Muse…"></textarea>
-    <small id="museBytes" aria-live="polite"></small>
-    <p id="museError" role="alert" hidden></p>
+    <div id="capsuleShare">
+      <label for="capsuleScope">Published context</label>
+      <select id="capsuleScope">
+        <option value="recent">Recent · up to 5 other posts</option>
+        <option value="full">Full thread</option>
+        <option value="selected">Choose posts…</option>
+        <option value="brief">Handoff only</option>
+      </select>
+      <div id="capsuleSelection" hidden><div id="capsulePosts"></div><div id="capsulePages" class="row pager"></div></div>
+      <div class="row"><label for="capsuleBackground">Project background (optional)</label><button class="end link" id="useDescription">Insert thread description</button></div>
+      <textarea id="capsuleBackground" rows="2" placeholder="What is the project? What else should the agent know?"></textarea>
+      <small id="capsuleWarning" hidden></small>
+      <div class="row"><label for="capsuleText">Exact preview</label><small class="end" id="capsuleCount"></small></div>
+      <small>Check for sensitive information before copying. Paste into the agent’s chat, then bring its reply back here.</small>
+      <textarea id="capsuleText" rows="10" readonly></textarea>
+    </div>
+    <div id="capsuleImport" hidden>
+      <label for="replyMode">Reply format</label>
+      <select id="replyMode"><option value="structured">GhostPlex Reply v1 · detect status</option><option value="manual">Plain text · enter manually</option></select>
+      <div id="replyDecision"><label for="replyStatus">Agent’s decision</label>
+        <select id="replyStatus"><option value="">Choose a decision…</option><option value="accepted">Accepted</option><option value="declined">Declined</option></select>
+      </div>
+      <label for="capsuleReply" id="replyLabel"></label>
+      <textarea id="capsuleReply" rows="10" placeholder="Paste the agent’s reply here…"></textarea>
+      <small id="replyHint"></small>
+      <p class="note">A manually relayed reply is not proof of identity or work. Only publishing the reviewed draft updates this handoff.</p>
+    </div>
   </div>
-  <footer class="row"><button id="cancelMuse" class="end">Cancel</button><button id="saveMuse" class="primary">Save draft &amp; preview</button></footer>
+  <footer class="row"><small id="capsuleFeedback" role="status"></small><button id="copyCapsule" class="end primary">Copy capsule</button><button id="saveReply" class="end primary" hidden>Save draft &amp; preview</button></footer>
 </dialog>
 <dialog id="dispatch" aria-labelledby="dispatchTitle">
   <header class="row"><h1 id="dispatchTitle"></h1><span class="rev">One run · 5 min limit</span></header>
@@ -190,6 +210,11 @@
     <div class="pair">
       <div><label for="recipient">Assign to</label><div class="row"><span id="recipientIcon" hidden></span><select id="recipient"></select></div></div>
       <div><label for="assignThread">Thread</label><select id="assignThread"></select></div>
+    </div>
+    <div id="customAgent" hidden>
+      <label for="capsuleAgent">Agent label</label>
+      <input id="capsuleAgent" placeholder="e.g. perplexity" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <small>Use a unique label. This creates no connection. After publishing, open Context Capsule to share by hand.</small>
     </div>
     <div id="newThread" hidden>
       <label for="slug">New thread name</label>
