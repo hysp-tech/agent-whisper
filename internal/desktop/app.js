@@ -744,7 +744,11 @@ function newThreadName(input, hint, taken) {
   return error ? '' : name;
 }
 
-function renderThreads(v, timeline) {
+const threadMenu = initThreadMenu();
+function renderThreadRows(v,timeline) {
+  threadMenu.close(false);
+  const focused = document.activeElement?.closest('.threadRow');
+  const focusMore = focused && document.activeElement.classList.contains('threadMore');
   $('addThread').disabled = false;
   $('threads').replaceChildren();
   $('archivedThreads').replaceChildren();
@@ -752,10 +756,13 @@ function renderThreads(v, timeline) {
     const b = button(null, () => page === 'chat' ? chat.open(t.Name) : navigate(t.Name), 'row');
     const marker = el('span',t.Pinned ? 'pin' : 'hash',t.Pinned ? '★' : '#');
     if (t.Pinned) marker.title = 'Pinned';
-    b.append(marker,el('span','',t.Name),el('span','rev end','r'+t.Head));
+    const label = el('span','threadLabel',t.DisplayName || t.Name);
+    if (t.DisplayName) label.append(el('small','','#'+t.Name));
+    b.title = literal([t.DisplayName,'#'+t.Name,t.Description].filter(Boolean).join(' · '));
+    b.append(marker,label,el('span','rev end','r'+t.Head));
     if (t.Head > t.Seen) {
       b.classList.add('unread');
-      b.title = `${t.Head-t.Seen} new posts`;
+      b.title += ` · ${t.Head-t.Seen} new posts`;
     }
     if (timeline && v.Thread === t.Name) {
       b.setAttribute('aria-current','page');
@@ -763,11 +770,24 @@ function renderThreads(v, timeline) {
         $('archive').open = true;
       }
     }
-    $(t.Archived ? 'archivedThreads' : 'threads').append(b);
+    const row = threadMenu.row(t,b);
+    row.dataset.thread = t.Name;
+    $(t.Archived ? 'archivedThreads' : 'threads').append(row);
   }
   const archived = $('archivedThreads').childElementCount;
   $('archive').hidden = !archived;
   $('archiveCount').textContent = `Archived (${archived})`;
+  if (focused) {
+    const next = [...document.querySelectorAll('.threadRow')].find(r => r.dataset.thread === focused.dataset.thread);
+    if (next && next.offsetHeight) next.children[focusMore ? 1 : 0].focus({preventScroll:true});
+    else if (archived) $('archiveCount').focus({preventScroll:true});
+  }
+}
+function renderThreads(v,timeline) {
+  // Avoid losing sidebar focus when a run or a connection changes on a poll.
+  const active = timeline ? v.Thread : '';
+  const previous = state && !state.Inbox.Filter && !state.Board && !state.Workflow ? state.Thread : '';
+  if (active !== previous || JSON.stringify(v.Threads) !== JSON.stringify(state?.Threads)) renderThreadRows(v,timeline);
   $('threadTools').hidden = !timeline || !!v.HandoffRev;
   if ($('threadTools').hidden) return;
   const t = v.Threads.find(t => t.Name === v.Thread);
@@ -797,6 +817,9 @@ function threadDialog(action, v = state, copy = '') {
   $('threadFields').hidden = !create && !edit;
   $('threadNameField').hidden = !create;
   $('threadName').value = '';
+  $('displayNameField').hidden = !edit;
+  $('threadDisplayName').placeholder = t.Name;
+  $('threadDisplayName').value = edit ? t.DisplayName || '' : '';
   $('threadDescription').value = edit ? t.Description : '';
   $('pinThread').checked = edit && t.Pinned;
   $('archiveField').hidden = !edit || t.Name === 'main';
@@ -849,20 +872,23 @@ function threadDialog(action, v = state, copy = '') {
   let name;
   function update() {
     if (create) name = newThreadName($('threadName'), $('threadHint'), n => v.Threads.some(t => t.Name === n));
+    const longName = Array.from($('threadDisplayName').value.trim()).length > 80;
+    $('threadDisplayName').setAttribute('aria-invalid',longName);
+    $('displayNameLimit').hidden = !longName;
     const longDescription = Array.from($('threadDescription').value.trim()).length > 240;
     $('threadDescription').setAttribute('aria-invalid',longDescription);
     $('descriptionLimit').hidden = !longDescription;
     const text = $('postText').value, bytes = new TextEncoder().encode(text).length;
     $('postBytes').textContent = `${bytes} / 4096 bytes` + (bytes > 4096 ? ' · Shorten the text to continue.' : '');
     $('postBytes').classList.toggle('over',bytes > 4096);
-    save.disabled = busy || longDescription || (create && !name) || ((post || !!copy) && (bytes > 4096 || !text.trim())) ||
+    save.disabled = busy || longName || longDescription || (create && !name) || ((post || !!copy) && (bytes > 4096 || !text.trim())) ||
       (action === 'branch' && !posts.some(p => p.box.checked)) || (action === 'subscriptions' && !changes().length);
   }
   function close() {
     dialog.close();
     $('sourcePosts').replaceChildren();
     $('followers').replaceChildren();
-    $('postText').value = $('threadDescription').value = '';
+    $('postText').value = $('threadDescription').value = $('threadDisplayName').value = '';
     dialog.oninput = dialog.oncancel = save.onclick = $('cancelThread').onclick = null;
   }
   dialog.oninput = () => { $('threadWarning').hidden = true; update(); };
@@ -878,8 +904,10 @@ function threadDialog(action, v = state, copy = '') {
       return;
     }
     const args = {Thread:create ? name : t.Name};
-    if (create || edit) args.Settings = {Description:$('threadDescription').value,Pinned:$('pinThread').checked,
-      Archived:$('archiveThread').checked,Version:create ? 0 : t.Version};
+    if (create || edit) args.Settings = {
+      DisplayName:$('threadDisplayName').value.trim(),Description:$('threadDescription').value,
+      Pinned:$('pinThread').checked,Archived:$('archiveThread').checked,Version:create ? 0 : t.Version
+    };
     if (post) args.Base = t.Head;
     if (post || copy) args.Text = $('postText').value;
     if (action === 'subscriptions') args.Changes = changes();
@@ -909,7 +937,7 @@ function threadDialog(action, v = state, copy = '') {
   dialog.showModal();
   dialog.querySelector('.scroll').scrollTop = 0;
 }
-$('threadName').onkeydown = e => {
+$('threadDisplayName').onkeydown = $('threadName').onkeydown = e => {
   if (e.key === 'Enter' && !e.isComposing && !e.repeat) {
     e.preventDefault();
     $('saveThread').click();
@@ -953,7 +981,10 @@ function render(v) {
   $('name').textContent = literal(v.Project);
   $('project').title = literal(v.Root);
   renderRuns(v);
-  $('title').textContent = flows ? 'Workflows' : board ? 'Workspace board' : inbox ? 'Inbox' : '# ' + literal(v.Thread);
+  const threadLabel = v.Threads.find(t => t.Name === v.Thread)?.DisplayName;
+  $('title').textContent = flows ? 'Workflows' : board ? 'Workspace board' : inbox ? 'Inbox' :
+    literal(threadLabel ? `${threadLabel} · #${v.Thread}` : '# ' + v.Thread);
+  $('title').title = $('title').textContent;
   $('head').textContent = board ? '' : inbox ? 'All threads' : 'r' + v.Head;
   $('head').hidden = wide || chatting;
   $('assign').disabled = false;
@@ -1581,4 +1612,4 @@ $('next').onclick = e => { if (e.detail <= 1) act({edit:'preview',approve:'publi
 $('text').oninput = updateControls;
 const chat = initConversation();
 refresh();
-setInterval(() => { if (!polling && !busy && !document.querySelector('dialog[open]') && !document.hidden) refresh(); },2000);
+setInterval(() => { if (!polling && !busy && $('threadMenu').hidden && !document.querySelector('dialog[open]') && !document.hidden) refresh(); },2000);

@@ -96,6 +96,9 @@ func readTurns(rows *sql.Rows, limit int) ([]turn, bool, error) {
 		if err := rows.Scan(&t.ID, &t.Harness, &t.Model, &t.pin, &t.Question, &t.Answer, &t.State, &t.Started, &a.Turn, &a.Block, &a.Language); err != nil {
 			return nil, false, err
 		}
+		if t.State == "failed" {
+			t.Failure, t.Answer = t.Answer, ""
+		}
 		if a.Turn != 0 {
 			t.Revision = &a
 		}

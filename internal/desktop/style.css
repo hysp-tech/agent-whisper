@@ -279,6 +279,31 @@ dialog footer { flex:none; padding:14px 24px; border-top:1px solid var(--line) }
 /* Thread navigation and local controls */
 #addThread { width:26px; height:26px; text-align:center; padding:0; margin:0; color:var(--violet); background:var(--tint); font-size:17px }
 #addThread:hover { color:white; background:var(--violet) }
+.threadRow { position:relative; border-radius:8px; margin-bottom:2px }
+.threadRow button { margin:0 }
+.threadRow .row { gap:7px; min-height:39px }
+.threadRow .rev { order:1; min-width:20px; text-align:right }
+.threadRow .unread .rev { margin-left:0 }
+.threadLabel,.threadLabel small,#threadMenu strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.threadLabel { min-width:0 }
+.threadLabel small { font:11px ui-monospace,Menlo,monospace; margin:1px 0 0 }
+.threadRow .unread::after { margin-left:auto }
+.threadMore { position:absolute; top:50%; right:4px; transform:translateY(-50%); width:27px; height:25px; text-align:center; padding:0; border-radius:6px; color:var(--muted); font-size:11px; letter-spacing:1px; opacity:0 }
+.threadRow:is(:hover,:focus-within,:has([aria-expanded=true])) .threadMore { opacity:1 }
+.threadRow:is(:hover,:focus-within,:has([aria-expanded=true])) .rev { visibility:hidden }
+.threadRow:is(:hover,:has([aria-expanded=true])) { background:#ededf5 }
+.threadMore:is(:hover,[aria-expanded=true]) { background:#ffffffdc; color:var(--violet); box-shadow:0 1px 3px #20183e18 }
+.threadRow:has([aria-expanded=true]) { outline:1px solid #b6a7ee }
+#threadMenu { position:fixed; z-index:10; width:237px; padding:5px; background:white; border:1px solid #dcdce7; border-radius:13px; box-shadow:0 14px 38px #20183e22,0 2px 6px #20183e12; max-height:calc(100vh - 16px); overflow:auto; user-select:none }
+#threadMenu>div { padding:6px 9px 8px; color:var(--muted); font-size:12px }
+#threadMenu button { width:100%; padding:6px 9px; gap:10px; border:0; border-radius:7px; text-align:left; font-weight:500 }
+#threadMenu button:is(:hover,:focus-visible) { outline:none; background:var(--tint); color:var(--violet) }
+#threadMenu svg { width:16px; height:16px; stroke:currentColor; stroke-linejoin:round; stroke-linecap:round; fill:none; stroke-width:1.6; opacity:.84 }
+#threadMenu hr { border:0; border-top:1px solid var(--line); margin:4px 8px }
+#threadDisplayName { width:100% }
+#displayNameField label { margin-top:0 }
+#threadDisplayName[aria-invalid=true] { border-color:#a4323c }
+#displayNameLimit { color:#a4323c }
 #archive summary { cursor:pointer; color:var(--muted); font-size:12px; padding:9px 10px }
 .pin { color:var(--violet); font-size:14px }
 #feed { flex:1 }
@@ -294,7 +319,7 @@ dialog footer { flex:none; padding:14px 24px; border-top:1px solid var(--line) }
 #threadWarning { margin-top:14px }
 #threadDialog input[type=checkbox] { accent-color:var(--violet); flex:none; margin:0 }
 #threadDialog label.row { cursor:pointer }
-#threadNameField label,#threadNameField[hidden]+label,#threadFields[hidden]+#postFields label { margin-top:0 }
+#threadNameField label,#threadFields[hidden]+#postFields label { margin-top:0 }
 #sourcePosts label,#followers label { padding:11px 13px; border:1px solid var(--line); border-radius:9px; margin:10px 0 }
 #sourcePosts label:has(:checked),#followers label:has(:checked) { background:#f8f7ff; border-color:#b2a2ed }
 #sourcePosts .excerpt { font-weight:400; margin-top:3px }
@@ -369,12 +394,18 @@ body.chatting { grid-template-columns:clamp(200px,20vw,250px) minmax(0,1fr) }
 #chatSwitch { font-size:12px; padding:8px 10px; background:var(--tint); border-radius:8px; margin-bottom:9px }
 #chatRoutes { gap:2px; border-radius:10px; padding:3px; background:var(--paper) }
 #chatRoutes button { font-size:12px; padding:6px 8px; gap:5px; background:none; color:var(--muted); border-color:transparent }
+#chatRoutes button.missing:not([aria-pressed=true]) { opacity:.6 }
+#cursorSetup { font-size:12px; margin-top:5px }
+#cursorSetup summary { cursor:pointer; color:var(--violet) }
+#cursorSetup pre { margin-top:6px; font-size:12px }
 #chatRoutes button[aria-pressed=true] { font-weight:620; color:var(--ink); background:white; border-color:var(--line); box-shadow:0 1px 3px #2211440d }
 #chatActions,#chatFoot { flex-wrap:wrap }
 #chatModel { font-size:12px; min-width:88px; width:130px; flex:0 1 auto; padding:7px 9px }
 #chatFoot { margin:6px 3px 0; column-gap:12px; row-gap:0 }
 #chatScope,#chatIssue { margin-top:0 }
 #chatIssue { color:#a4323c }
+#debugReport { margin-top:14px; border-radius:9px; padding:14px; background:var(--paper); white-space:pre-wrap; font:12px/1.65 ui-monospace,Menlo,monospace; user-select:text }
+#debugFeedback { margin:0; color:var(--violet) }
 #chatDialog header { display:flex; align-items:center }
 #chatPrompt { margin-top:14px; font-size:12px }
 #chatPin { font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif }
@@ -484,8 +515,15 @@ body:not(.chatting) :is(#studio,#studioDivider) { display:none }
   body.chatting:has(.split) { grid-template-columns:minmax(0,1fr) }
   body.chatting:has(.split) nav { display:none }
 }
+@container (max-width:610px) {
+  #chatRoutes .suffix { display:none }
+  #chatModel { flex:1; min-width:75px }
+}
+@container (max-width:480px) {
+  #chatRoutes button>span:not(.avatar) { display:none }
+}
 @container (max-width:430px) {
-  #chatProfile .badge,#chatRoutes .suffix { display:none }
+  #chatProfile .badge { display:none }
   .split #chatRoutes button { gap:3px; padding-inline:4px }
   .split #chatActions>.end { padding-inline:9px }
   #studioView .artifactBar { padding-inline:8px; gap:3px }
@@ -496,3 +534,41 @@ body:not(.chatting) :is(#studio,#studioDivider) { display:none }
   #studioView .staticNote { display:none }
   #studioView .artifactBar button { padding-inline:5px }
 }
+
+/* Harness profiles share a local edit buffer across the three tabs. */
+#chatProfiles { padding:6px 9px; gap:5px; font-size:12px; flex:none }
+@container (max-width:530px) { #chatProfiles span { display:none } }
+#profileDialog { width:min(660px,92vw) }
+#profileTabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; margin:16px 0 18px }
+#profileTabs button { min-width:0; padding:11px 10px; text-align:left; position:relative }
+#profileTabs .avatar { width:30px; height:30px; border-radius:9px }
+#profileTabs button>span:last-child { min-width:0 }
+#profileTabs small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin:0 }
+#profileTabs button[aria-pressed=true] { border-color:#9981dd; background:#f6f4ff; color:var(--violet); box-shadow:0 0 0 1px #9981dd }
+#profileTabs .edited::after { content:''; width:6px; height:6px; border-radius:50%; background:var(--violet); position:absolute; top:7px; right:7px }
+#profileEditor input { width:100% }
+#profileEditor label { margin:0 0 6px }
+#profileEditor .pair { margin:16px 0 8px; gap:13px 18px }
+#profileEditor .pair>div { min-width:0 }
+#profileEditor .pair input,#profileEditor select { height:38px }
+#profileExamples { margin:8px 0 5px; font-size:12px; color:var(--muted); gap:6px; flex-wrap:wrap }
+#profileExamples button { font-size:12px; padding:3px 8px; border-radius:12px; color:var(--violet) }
+#profileStatus { border-radius:10px; padding:10px 13px; background:var(--paper); margin-top:16px; font-size:12px }
+#profilePath { margin-top:2px; font:11px/1.5 ui-monospace,Menlo,monospace }
+#profileError { margin-top:10px; color:#a4323c }
+#profileChanges { margin:0 }
+#modelField input { min-width:0 }
+#browseModels { flex:none; color:var(--violet); background:#f6f4ff; border-color:#ded7fa }
+#modelNotice { color:var(--violet) }
+#profileEditor select:disabled { opacity:.6 }
+#modelDialog { width:min(550px,88vw); height:min(560px,84vh) }
+#modelTitle .avatar { width:30px; height:30px; border-radius:9px }
+#modelFilter { padding:16px 24px 9px }
+#modelSearch { width:100%; padding:10px 12px }
+#modelStatus { margin-top:10px }
+#modelResults { padding:0 18px 14px; scrollbar-gutter:stable }
+#modelResults button { width:100%; padding:10px 12px; text-align:left; border:0; background:none }
+#modelResults button:hover,#modelResults button:focus-visible { background:var(--paper) }
+#modelResults button[aria-current] { background:var(--tint); color:var(--violet) }
+#modelResults small { margin:2px 0 0; font-weight:400 }
+#modelResults button>span:first-child small { font:11px/1.4 ui-monospace,Menlo,monospace }

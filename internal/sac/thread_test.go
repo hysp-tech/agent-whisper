@@ -125,3 +125,57 @@ func TestBranchDraftAtomicAndPrivate(t *testing.T) {
 		t.Fatal(e, err)
 	}
 }
+
+func TestLocalDisplayNameOnLegacyThread(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	s := openTest(t, dir, "user")
+	if _, err := s.db.Exec(`CREATE TABLE desktop_threads(name TEXT PRIMARY KEY, description TEXT NOT NULL,
+		pinned INTEGER NOT NULL, archived INTEGER NOT NULL, version INTEGER NOT NULL);
+		INSERT INTO desktop_threads VALUES ('plan','notes',1,0,3)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(ctx, Publish{Thread: "plan", Kind: "message", Text: "shared"}); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := Open(dir, "local", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	read := func(preview bool) ThreadSummary {
+		t.Helper()
+		v, err := reader.ReadActivity(ctx, "plan", preview, &DesktopPage{})
+		if err != nil || len(v.Threads) != 2 || v.Threads[0].Name != "plan" || v.Head != 1 || v.Pending != 0 {
+			t.Fatal(v, err)
+		}
+		return v.Threads[0]
+	}
+	settings := read(true).ThreadSettings
+	if settings.DisplayName != "" || settings.Description != "notes" || settings.Version != 3 {
+		t.Fatal(settings)
+	}
+	for _, label := range []string{"two\nlines", strings.Repeat("x", 81), "a\x00b"} {
+		settings.DisplayName = label
+		if _, err := s.SaveThread(ctx, "plan", settings, false, nil); err == nil {
+			t.Fatal(label)
+		}
+	}
+	settings.DisplayName = "  Launch plan  "
+	if _, err := s.SaveThread(ctx, "plan", settings, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveThread(ctx, "plan", settings, false, nil); err == nil {
+		t.Fatal("stale rename")
+	}
+	if read(false).DisplayName != "" {
+		t.Fatal("local name leaked to metadata view")
+	}
+	newSettings := read(true).ThreadSettings
+	if newSettings.DisplayName != "Launch plan" || newSettings.Description != "notes" || !newSettings.Pinned || newSettings.Version != 4 {
+		t.Fatal(newSettings)
+	}
+	newSettings.DisplayName = ""
+	if _, err := s.SaveThread(ctx, "plan", newSettings, false, nil); err != nil || read(true).DisplayName != "" {
+		t.Fatal(err)
+	}
+}

@@ -1,15 +1,30 @@
 'use strict';
 
+const harnessNames = {codex:'Codex CLI',claude:'Claude Code',cursor:'Cursor CLI'};
+
 // One composer per thread. Unsent text stays in this window and survives
 // navigation and route changes. Only Send invokes a provider.
 function initConversation() {
-  const names = {codex:'Codex CLI',claude:'Claude Code'};
-  const routes = {codex:$('chatCodex'),claude:$('chatClaude')};
+  const names = harnessNames;
+  const routes = {codex:$('chatCodex'),claude:$('chatClaude'),cursor:$('chatCursor')};
   const input = $('chatInput'), model = $('chatModel'), scroll = $('chatScroll');
   const dialog = $('chatDialog'), drafts = new Map();
   let current, draft, sending = false, older = [], more = false, loading = false;
 
   const studio = initWorkspace(targetRevision);
+  const profiles = initProfiles();
+  $('chatProfiles').onclick = () => profiles(current,draft.client);
+  const profile = () => current.Conversation.Profiles?.[draft.client] || {};
+  // Only unsent overrides belong to the draft. Unconfigured harnesses retain
+  // the legacy last-used model, while a saved profile replaces that default.
+  function syncModel() {
+    const value = draft.models[draft.client] ?? (profile().Version ? '' : current.Conversation.Models[draft.client] || '');
+    if (model.value !== value) model.value = value;
+  }
+  function profileSummary(p) {
+    return [p.Effort && `${p.Effort} effort`,p.Verbosity && `${p.Verbosity} detail`,
+      p.Budget && `$${p.Budget} API budget`,p.Timeout && `${p.Timeout} min`].filter(Boolean).join(' · ');
+  }
   function targetRevision(a) {
     if (sending) return;
     const {Turn,Block,Language,Source} = a;
@@ -23,6 +38,45 @@ function initConversation() {
     controls();
     input.focus();
   };
+
+  const debug = $('debugDialog'), report = $('debugReport'), copy = $('debugCopy');
+  let debugRequest = 0;
+  function closeDebug() {
+    debugRequest++;
+    if (debug.open) debug.close();
+    report.textContent = $('debugFeedback').textContent = '';
+  }
+  $('debugClose').onclick = closeDebug;
+  debug.oncancel = closeDebug;
+  window.addEventListener('chat-debug-changed',() => {
+    closeDebug();
+    if (page === 'chat') refresh();
+  });
+  copy.onclick = () => {
+    if (report.hidden || !report.textContent) return;
+    const copied = copyText(debug,report.textContent);
+    if (copied) copy.focus();
+    else window.getSelection().selectAllChildren(report);
+    $('debugFeedback').textContent = copied ? 'Copied to clipboard.' : 'Selected. Press ⌘C to copy.';
+  };
+  async function showDebug(id,available) {
+    const v = current, request = ++debugRequest;
+    copy.hidden = report.hidden = !available;
+    report.textContent = $('debugFeedback').textContent = '';
+    $('debugHelp').textContent = available
+      ? 'Review before sharing. This report includes the model ID, settings and GhostPlex stack, not your messages or raw CLI output.'
+      : (v.Conversation.DebugTurns ? 'No report was captured or retained for this attempt. Debug is now on.' : 'Turn on GhostPlex → Debug Failed Chats in the Mac menu bar.') +
+        ' Choose Edit & retry, then Send. If the request fails again, choose Debug details. Reports stay in memory until you turn debugging off or quit.';
+    if (available) {
+      try {
+        const text = await call('chatDebug',{Thread:v.Thread,ID:id});
+        if (request !== debugRequest || current.Thread !== v.Thread || page !== 'chat' || debug.open) return;
+        report.textContent = `GhostPlex ${$('appVersion').textContent}\n${text}`;
+      } catch(e) { return notify(e.message); }
+    }
+    debug.showModal();
+    debug.querySelector('.scroll').scrollTop = 0;
+  }
 
   function open(name) {
     page = 'chat';
@@ -38,20 +92,22 @@ function initConversation() {
   function render(v) {
     const c = v.Conversation, last = latest(v);
     const changed = current?.Thread !== v.Thread || !state?.Conversation;
-    const updated = changed || last?.ID !== latest(current)?.ID || last?.State !== latest(current)?.State;
+    $('chatMode').textContent = c.DebugTurns ? 'Private · Debug on' : 'Private chat';
+    const debugChanged = JSON.stringify(c.DebugTurns) !== JSON.stringify(current?.Conversation?.DebugTurns);
+    const updated = changed || debugChanged || last?.ID !== latest(current)?.ID || last?.State !== latest(current)?.State;
     const previous = current?.Conversation?.Turns || [];
     current = v;
     if (changed) {
       older = [];
       draft = drafts.get(v.Thread);
       if (!draft) {
-        draft = {client:last?.Harness || (c.Paths.codex || !c.Paths.claude ? 'codex' : 'claude'),
-          models:{...c.Models},pin:c.Pin,text:''};
+        draft = {client:last?.Harness || Object.keys(routes).find(name => c.Paths[name]) || 'codex',
+          models:{},pin:c.Pin,text:''};
         drafts.set(v.Thread,draft);
       }
       input.value = draft.text;
-      model.value = draft.models[draft.client] || '';
     }
+    syncModel();
     if (!draft.pinEdited) draft.pin = c.Pin;
     if (updated) {
       const bottom = changed || scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 75 || last?.State === 'running';
@@ -107,7 +163,9 @@ function initConversation() {
       } else if (t.State === 'running') {
         body.append(el('p','empty','Waiting for Mira…'));
       } else {
-        const hint = t.State === 'failed' ? ' Check the CLI version, model and sign-in in Terminal.' : '';
+        const hint = t.State !== 'failed' ? '' : t.Failure ? ` ${t.Failure}` : t.Harness === 'cursor'
+          ? ' Cursor CLI returned no usable reply. Retry or switch to another CLI.'
+          : ' Check the CLI version, model and sign-in in Terminal.';
         body.append(el('p','empty',`Request ${t.State}.${hint}`),button('Edit & retry',() => {
           if (input.value && input.value !== t.Question) return notify('Clear your current message before restoring this one.');
           const original = t.Revision && studio.lookup(t.Revision);
@@ -118,6 +176,10 @@ function initConversation() {
           controls();
           input.focus();
         },'link'));
+        if (t.State === 'failed' || t.State === 'timed out') {
+          const available = current.Conversation.DebugTurns?.includes(t.ID);
+          body.append(button(available ? 'Debug details…' : 'How to debug…',() => showDebug(t.ID,available),'link'));
+        }
       }
       item.append(el('span','avatar mira','M'),body);
       const question = el('div','question',t.Question);
@@ -145,12 +207,20 @@ function initConversation() {
 
   function controls() {
     const c = current.Conversation, last = latest(current), client = draft.client;
+    const p = profile(), included = p.History < 0 ? 0 : Math.min(c.Included,p.History || c.Included);
+    const overrides = profileSummary(p);
+    model.placeholder = p.Model || 'CLI default';
+    model.title = p.Version ? `Override for one reply. Blank uses ${model.placeholder}.` : 'Model ID or alias for this thread. Set project defaults in Profiles.';
+    model.setAttribute('aria-label',model.title);
+    $('chatProfiles').disabled = sending;
     const running = last?.State === 'running';
     const job = current.Runs?.find(r => r.Stage === 'chat' && r.Thread === current.Thread && activeRun(r));
     const occupied = current.Runs?.some(r => r.Agent === client && activeRun(r));
     for (const [name,b] of Object.entries(routes)) {
-      b.disabled = sending || !c.Paths[name];
-      b.title = c.Paths[name] || `${names[name]} not found outside this project`;
+      b.disabled = sending;
+      b.classList.toggle('missing',!c.Paths[name]);
+      b.title = c.Paths[name] ? `${names[name]} · ${c.Paths[name]}` : `${names[name]} not found · Select for setup help`;
+      b.setAttribute('aria-label',names[name] + (c.Paths[name] ? '' : ' · Not installed'));
       b.setAttribute('aria-pressed',name === client);
     }
     input.disabled = model.disabled = $('editPin').disabled = sending;
@@ -161,38 +231,46 @@ function initConversation() {
     $('revisionTarget').title = $('revisionTarget').textContent;
     input.placeholder = draft.revision ? 'What should Mira change?' : 'Message Mira…';
     $('chatSwitch').hidden = !last || last.Harness === client;
-    $('chatSwitchText').textContent = `Next reply via ${names[client]}. Sending shares Mira’s profile${draft.pin ? ', your pin' : ''} and ${c.Included * 2} prior messages${draft.revision ? ' plus the selected source' : ''} with this provider.`;
+    $('chatSwitchText').textContent = `Next reply via ${names[client]}. Sending shares Mira’s profile${draft.pin ? ', your pin' : ''} and ${included * 2} prior messages${draft.revision ? ' plus the selected source' : ''} with this provider.`;
     $('chatUndo').hidden = !last || !c.Paths[last.Harness];
     $('chatUndo').onclick = () => routes[last.Harness].click();
     $('chatPreview').disabled = running || sending;
-    $('chatPreview').textContent = `View context · ${c.Included * 2} prior messages`;
-    $('chatScope').textContent = (c.Omitted && !running ? 'Some turns omitted. ' : '') + `No tools · ${names[client]} · Provider charges may apply`;
+    $('chatPreview').textContent = `View context · ${included * 2} prior messages`;
+    const scope = client === 'cursor' ? 'Ask mode · Empty workspace' : 'No tools';
+    const context = p.History === -1 ? 'No prior messages' : (c.Omitted || included < c.Included) && !running ? 'Some turns omitted' : '';
+    $('chatScope').textContent = [names[client],p.Version && (model.value.trim() ? `${model.value.trim()} (one reply)` : model.placeholder),overrides,context,scope,'Provider charges may apply'].filter(Boolean).join(' · ');
     $('chatSend').hidden = running && !!job;
     $('chatStop').hidden = !running || !job;
     $('chatStop').disabled = job?.State !== 'running';
     $('chatStop').onclick = () => mark('stopRun',{Token:job.ID},'Stop requested.');
     let issue = '';
-    if (!c.Paths[client]) issue = `${names[client]} not found. Choose an installed CLI or launch GhostPlex from a Terminal where the CLI is on PATH.`;
+    if (!c.Paths[client]) issue = client === 'cursor'
+      ? 'Cursor CLI not found. The editor alone isn’t enough. Install Cursor CLI, then run ~/.local/bin/cursor-agent login in Terminal.'
+      : `${names[client]} not found. Choose an installed CLI or launch GhostPlex from a Terminal where the CLI is on PATH.`;
     else if (running && !job) issue = 'Waiting for a run in another window.';
     else if (!running && occupied) issue = 'This CLI is busy with another run.';
     else if (new TextEncoder().encode(input.value).length > 32768) issue = 'Shorten the message to 32 KiB or less.';
-    $('chatIssue').hidden = !issue;
-    $('chatIssue').textContent = issue;
+    else issue = modelIssue(client,model.value.trim() || p.Model,p.Effort);
+    const providerWarning = client === 'codex' && (model.value.trim() || p.Model || '').includes(':')
+      ? 'Codex ignores custom providers in config.toml. If this is a router alias, choose a bundled model in Profiles → Browse models before sending.' : '';
+    $('chatIssue').hidden = !issue && !providerWarning;
+    $('chatIssue').textContent = issue || providerWarning;
+    $('cursorSetup').hidden = client !== 'cursor' || !!c.Paths.cursor;
     $('chatSend').disabled = !!issue || running || sending || !input.value.trim();
   }
   for (const [name,b] of Object.entries(routes)) {
     b.prepend(avatar(name));
     b.onclick = () => {
       draft.client = name;
-      model.value = draft.models[name] || '';
+      syncModel();
       controls();
       input.focus();
     };
   }
   input.oninput = () => { draft.text = input.value; controls(); };
-  model.oninput = () => { draft.models[draft.client] = model.value; };
+  model.oninput = () => { draft.models[draft.client] = model.value; controls(); };
   function request() {
-    return {Thread:current.Thread,Base:latest(current)?.ID || 0,Client:draft.client,Model:model.value.trim(),
+    return {Thread:current.Thread,Base:latest(current)?.ID || 0,Client:draft.client,ProfileVersion:profile().Version || 0,Model:model.value.trim(),
       Revision:draft.revision,Pin:draft.pin,Text:input.value,Token:current.Conversation.Paths[draft.client]};
   }
   $('chatSend').onclick = async () => {
@@ -206,6 +284,8 @@ function initConversation() {
       if (source.revision) source.pending = args.Base;
       source.revision = undefined;
       source.text = '';
+      delete source.models[args.Client];
+      if (source === draft && args.ProfileVersion) model.value = '';
       source.pinEdited = false;
       if (source === draft) input.value = '';
     } catch(e) { notify(e.message); }
@@ -235,7 +315,7 @@ function initConversation() {
     try {
       const prompt = await call('chatPreview',args);
       if (page !== 'chat' || JSON.stringify(args) !== JSON.stringify(request())) return;
-      $('chatPath').textContent = literal(`${args.Token || 'CLI unavailable'} · ${args.Model || 'CLI default'}`);
+      $('chatPath').textContent = literal([args.Token || 'CLI unavailable',args.Model || profile().Model || 'CLI default',profileSummary(profile())].filter(Boolean).join(' · '));
       $('chatPrompt').textContent = literal(prompt);
       details(false);
     } catch(e) { notify(e.message); }

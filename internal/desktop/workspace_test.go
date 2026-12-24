@@ -100,7 +100,7 @@ func TestWorkspaceLegacyAndRevisions(t *testing.T) {
 	if err := reopened.savePanel(ctx, "another", panel); err == nil {
 		t.Fatal("cross-thread panel")
 	}
-	if strings.Contains(c.prompt("", "next", nil), "Original") || strings.Contains(s.respond(`{"Action":"snapshot","Thread":"main"}`), "Original") {
+	if strings.Contains(c.prompt("", "next", nil, 0), "Original") || strings.Contains(s.respond(`{"Action":"snapshot","Thread":"main"}`), "Original") {
 		t.Fatal("replayed older source")
 	}
 }

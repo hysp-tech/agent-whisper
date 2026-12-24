@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -127,7 +128,7 @@ func (s *session) startRun(ctx context.Context, r request) error {
 		return errors.New("run details changed; preview again")
 	}
 	proj := s.project
-	s.launch(runStatus{Agent: p.Agent, Thread: p.Thread, Rev: p.Rev, Stage: p.Stage}, lock, func(ctx context.Context, status *runStatus) {
+	s.launch(runStatus{Agent: p.Agent, Thread: p.Thread, Rev: p.Rev, Stage: p.Stage}, lock, 5*time.Minute, func(ctx context.Context, status *runStatus) {
 		draft, err := p.execute(ctx, proj)
 		status.finish(ctx, err, "drafted")
 		status.DraftID = draft.ID
@@ -148,12 +149,12 @@ func (status *runStatus) finish(ctx context.Context, err error, success string) 
 	}
 }
 
-// Both chat and dispatch use the same per-harness slot, timeout and Stop action.
-func (s *session) launch(status runStatus, lock *os.File, work func(context.Context, *runStatus)) {
+// Both chat and dispatch use the same per-harness slot and Stop action.
+func (s *session) launch(status runStatus, lock *os.File, timeout time.Duration, work func(context.Context, *runStatus)) {
 	if s.jobs == nil {
 		s.jobs = make(map[string]*job)
 	}
-	runCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	runCtx, cancel := context.WithTimeout(context.Background(), timeout)
 	status.ID, status.State, status.Started = rand.Text(), "running", time.Now()
 	done := make(chan runStatus, 1)
 	s.jobs[status.Agent] = &job{status: status, cancel: cancel, done: done}
@@ -206,7 +207,7 @@ func (p *dispatchPlan) execute(ctx context.Context, proj project.Project) (sac.P
 // and never retain a reference to the session or the web view.
 func (s *session) runs() []runStatus {
 	var runs []runStatus
-	for _, name := range []string{"claude", "codex"} {
+	for _, name := range slices.Sorted(maps.Keys(s.jobs)) {
 		j := s.jobs[name]
 		if j == nil {
 			continue
@@ -233,6 +234,10 @@ func (s *session) stopRun(id string) error {
 }
 
 func (s *session) shutdown() {
+	if j := s.catalog; j != nil {
+		s.cancelCatalog()
+		<-j.done
+	}
 	for _, j := range s.jobs {
 		j.cancel()
 	}

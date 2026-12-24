@@ -53,8 +53,17 @@ var artifactsJS string
 //go:embed workspace.js
 var workspaceJS string
 
+//go:embed catalog.js
+var catalogJS string
+
+//go:embed profiles.js
+var profilesJS string
+
 //go:embed conversation.js
 var conversationJS string
+
+//go:embed thread-menu.js
+var threadMenuJS string
 
 func Run(p project.Project, thread string) error {
 	// Finder typically supplies only system paths. Include common user and
@@ -76,13 +85,20 @@ func Run(p project.Project, thread string) error {
 	page := strings.NewReplacer(
 		"__NONCE__", rand.Text(), "__CSS__", css,
 		"__MARKED__", "/*!\n"+markedLicense+"*/\n"+markedJS,
-		"__JS__", artifactsJS+"\n"+workspaceJS+"\n"+conversationJS+"\n"+js,
+		"__JS__", artifactsJS+"\n"+workspaceJS+"\n"+catalogJS+"\n"+profilesJS+"\n"+conversationJS+"\n"+threadMenuJS+"\n"+js,
 	).Replace(html)
 	body := C.CString(page)
 	defer C.free(unsafe.Pointer(body))
 	applyDockIcon()
 	C.showDashboard(C.uintptr_t(h), body)
 	return nil
+}
+
+// Called only by the native menu on the serial dashboard queue, never by chat.
+//
+//export dashboardDebug
+func dashboardDebug(h C.uintptr_t, enabled C.int) {
+	cgo.Handle(h).Value().(*session).setChatDebug(enabled != 0)
 }
 
 //export dashboardRequest

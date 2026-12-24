@@ -5,7 +5,7 @@ import WebKit
 
 func finish(_ error: String? = nil) -> Never {
     if let error { print("FAIL: \(error)"); exit(1) }
-    print("PASS: private reply artifacts")
+    print("PASS: private reply artifacts, thread menu, harness profiles, model picker and debug reports")
     exit(0)
 }
 
@@ -66,17 +66,18 @@ let checks = #"""
   // Real conversation controls with in-memory replies and no provider or disk writes.
   let panel, request;
   call = async (action,args) => {
+    if (action === 'chatDebug' && args.Thread==='cursor-only' && args.ID===1) return 'Exit code: 7\nGhostPlex stack\n  adapter.run runtime.go:299';
     if (action === 'chatPanel') { panel = {...args.Panel}; return; }
     if (action === 'chatPreview') { request = args; return 'Preview'; }
     throw Error('Unexpected '+action);
   };
   const first = {ID:1,Harness:'codex',State:'completed',Question:'Make a page',Answer:reply};
-  const next = {ID:2,Harness:'claude',State:'completed',Question:'Revise',
+  const next = {ID:2,Harness:'cursor',State:'completed',Question:'Revise',
     Revision:{Turn:1,Block:0,Language:'html'},Answer:'```html\n<h1>World</h1>\n```\n\n```html\n<h1>Separate</h1>\n```'};
-  function load(name,Turns,Panel) {
+  function load(name,Turns,Panel,Paths={claude:'claude',codex:'codex',cursor:'cursor-agent'}) {
     page = 'chat'; thread = name;
     document.body.classList.add('chatting'); $('privateChat').hidden = false;
-    const v = {Thread:name,Conversation:{Paths:{claude:'claude',codex:'codex'},Models:{},Pin:'',Included:Turns.length,Turns,Panel}};
+    const v = {Thread:name,Conversation:{Paths,Models:{},Pin:'',Included:Turns.length,Turns,Panel}};
     chat.render(v); state = v;
   }
   load('main',[first]);
@@ -86,11 +87,20 @@ let checks = #"""
   $('chatInput').value = 'Revise'; $('chatInput').oninput();
   $('revise').click(); $('chatClaude').click(); await $('chatPreview').onclick();
   check(request.Revision.Source === html && request.Text==='Revise' && request.Client==='claude', 'revision scope');
+  $('chatClose').click(); $('chatCursor').click();
+  $('chatModel').value='auto'; $('chatModel').oninput();
+  check($('chatSwitchText').textContent.includes('Cursor CLI') && $('chatScope').textContent.includes('Ask mode'), 'cursor switch notice');
+  $('chatUndo').click();
+  check(!$('chatModel').value && $('chatSwitch').hidden, 'undo returns to Codex');
+  $('chatCursor').click(); await $('chatPreview').onclick();
+  check(request.Client==='cursor' && request.Token==='cursor-agent' && request.Model==='auto' && request.Revision.Source===html && request.Text==='Revise', 'cursor revision preview');
   $('chatClose').click(); $('clearRevision').click();
   load('main',[first,next],panel);
   check(document.querySelector('#studio iframe')===live, 'preserve preview across renders');
   check($('studioFile').options.length===5 && $('studioVersion').options.length===2, 'only first match joins versions');
   $('studioVersion').value = '2:0'; $('studioVersion').onchange();
+  check($('studioOrigin').textContent.startsWith('Cursor CLI') && $('chatTurns').textContent.includes('Codex CLI → Cursor CLI'), 'cursor attribution');
+  check($('chatActions').scrollWidth <= $('chatActions').clientWidth, 'narrow harness picker');
   $('compare').click();
   check(document.querySelector('#diffLines .added').textContent.includes('World') && document.querySelector('#diffLines .removed') &&
     !document.querySelector('#diffLines script, #diffLines h1'), 'inert diff');
@@ -101,11 +111,37 @@ let checks = #"""
   load('main',[first,next],saved);
   check($('studioVersion').value === '2:0' && $('chatInput').value==='Revise', 'restore selection and draft');
   $('closeStudio').click(); check(!panel.Open && $('studio').hidden, 'close');
+  load('cursor-only',[],null,{cursor:'cursor-agent'});
+  check($('chatCursor').getAttribute('aria-pressed')==='true', 'cursor-only install');
+  load('cursor-only',[{ID:1,Harness:'cursor',State:'failed',Question:'Hello',Failure:'Run cursor-agent login.'}]);
+  check($('chatTurns').textContent.includes('Run cursor-agent login.') && !$('chatTurns').textContent.includes('no usable reply'), 'specific sign-in hint');
+  $('chatTurns').querySelector('button').click();
+  check($('chatInput').value==='Hello' && $('chatScope').textContent.includes('Empty workspace'), 'retry restores question only');
+  const debugButton = () => $('chatTurns').querySelector('article button:last-child');
+  debugButton().click();
+  check($('debugDialog').open && $('debugCopy').hidden && $('debugHelp').textContent.includes('Debug Failed Chats'),'debug opt-in directions');
+  $('debugClose').click();
+  const debugView = {...state,Conversation:{...state.Conversation,DebugTurns:[1]}};
+  chat.render(debugView); state = debugView;
+  check(debugButton().textContent.includes('Debug details') && $('chatMode').textContent.includes('Debug on'),'debug report action');
+  await debugButton().onclick();
+  check($('debugDialog').open && !$('debugCopy').hidden && $('debugReport').textContent.includes('Exit code: 7'),'preview report');
+  $('debugCopy').click();
+  check(copied===$('debugReport').textContent && copied.includes('runtime.go:299') && !copied.includes('Hello'),'copy only displayed report');
+  $('debugClose').click();
+  check(!$('debugReport').textContent && $('chatInput').value==='Hello','clear report without touching composer');
+  load('missing',[first,next],null,{codex:'codex'});
+  $('chatInput').value='Continue'; $('chatInput').oninput();
+  check(!$('cursorSetup').hidden && $('chatSend').disabled && $('chatCursor').getAttribute('aria-pressed')==='true', 'no fallback for missing cursor');
+  load('missing',[first,next]);
+  check($('cursorSetup').hidden && !$('chatSend').disabled, 'detect newly installed cursor');
   const data = artifactExport({Language:'image',Source:'data:image/png;base64,YQ==',title:'../demo',version:2});
   check(data.encoding==='base64' && data.source==='YQ==' && data.name==='demo-v2.png', 'image export');
   const doc = artifactExport({Language:'html',Source:html,title:'Demo',version:1});
   check(doc.name==='demo-v1.html' && doc.source===html, 'source export');
   check(compareSource('a\n'.repeat(5000),'b\n'.repeat(5000)).childElementCount<=3, 'bounded diff');
+  await testThreadMenu(check);
+  await testProfiles(check);
   window.webkit.messageHandlers.test.postMessage('ok');
 })().catch(e => window.webkit.messageHandlers.test.postMessage(String(e)));
 """#
@@ -113,9 +149,13 @@ let checks = #"""
 let app = NSApplication.shared
 let config = WKWebViewConfiguration()
 config.websiteDataStore = .nonPersistent()
+// This offscreen view still needs timers for the model picker’s asynchronous bridge.
+if #available(macOS 14.0, *) { config.preferences.inactiveSchedulingPolicy = .none }
 config.userContentController.add(Test(), name: "test")
 let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 1000, height: 800), configuration: config)
-let js = try [read("artifacts.js"), read("workspace.js"), read("conversation.js"), read("app.js").components(separatedBy: "\nrefresh();")[0], checks].joined(separator: "\n")
+let menuTests = try String(contentsOfFile: "scripts/test-thread-menu.js", encoding: .utf8)
+let profileTests = try String(contentsOfFile: "scripts/test-profiles.js", encoding: .utf8)
+let js = try [read("artifacts.js"), read("workspace.js"), read("catalog.js"), read("profiles.js"), read("conversation.js"), read("thread-menu.js"), read("app.js").components(separatedBy: "\nrefresh();")[0], menuTests, profileTests, checks].joined(separator: "\n")
 let html = try read("index.html")
     .replacingOccurrences(of: "__NONCE__", with: "testnonce")
     .replacingOccurrences(of: "__CSS__", with: read("style.css"))

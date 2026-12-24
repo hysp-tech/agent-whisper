@@ -177,17 +177,22 @@ function artifact(lang, source, alt, mode = 'inline', startOnSource = false) {
   return card;
 }
 
-function copySource(button,source) {
+function copyText(parent,source) {
   // WKWebView doesn't always expose the async clipboard on about:blank.
   const field = el('textarea','artifactCopy');
   field.readOnly = true;
   field.value = source;
-  button.parentNode.append(field);
+  parent.append(field);
   field.focus({preventScroll:true});
   field.select();
   let copied = false;
   try { copied = document.execCommand('copy'); } catch (_) { /* manual fallback */ }
   field.remove();
+  return copied;
+}
+
+function copySource(button,source) {
+  const copied = copyText(button.parentNode,source);
   button.focus({preventScroll:true});
   button.textContent = copied ? 'Copied' : 'Select source and press ⌘C';
   setTimeout(() => { button.textContent = 'Copy'; },2000);

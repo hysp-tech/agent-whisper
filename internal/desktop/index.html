@@ -30,15 +30,16 @@
     <h2 class="row">Review queue <span id="count" class="badge"></span></h2>
     <div id="queue"></div>
   </div>
-  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end">v0.22</span></footer>
+  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end" id="appVersion">v0.26.2</span></footer>
 </nav>
+<div id="threadMenu" role="menu" hidden></div>
 <main>
   <header class="row"><h1 id="title">Shared context</h1><span id="head" class="rev"></span><span id="sync" class="end" role="status">Loading…</span><button id="markAll" hidden></button><button id="newFlow" class="primary" hidden>＋ New workflow</button><button id="toggleChat" hidden>Private chat</button><button id="assign" class="primary" disabled>＋ Assign work</button></header>
   <div id="error" role="alert" hidden></div>
   <div id="filters" class="row" role="group" aria-label="Inbox filters" hidden></div>
   <div id="workspace">
   <div id="privateChat" hidden>
-    <div class="row" id="chatProfile"><span class="avatar mira">M</span><strong>Mira</strong><span class="badge">Private chat</span><button class="link end" id="editPin">Pin a note</button><button id="openStudio" aria-controls="studio" hidden>Artifacts</button></div>
+    <div class="row" id="chatProfile"><span class="avatar mira">M</span><strong>Mira</strong><span class="badge" id="chatMode">Private chat</span><button class="link end" id="editPin">Pin a note</button><button class="row" id="chatProfiles" aria-haspopup="dialog" title="Harness profiles" aria-label="Harness profiles"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 6h4m4 0h6M3 14h7m4 0h3"/><circle cx="9" cy="6" r="2"/><circle cx="12" cy="14" r="2"/></svg><span>Profiles</span></button><button id="openStudio" aria-controls="studio" hidden>Artifacts</button></div>
     <div id="chatScroll" class="scroll">
       <div id="chatTimeline"><button class="link" id="olderChat" hidden>Load earlier messages</button><div id="chatTurns" role="log" aria-label="Conversation with Mira"></div></div>
     </div>
@@ -49,7 +50,9 @@
         <textarea id="chatInput" rows="2" aria-label="Message Mira" placeholder="Message Mira…" spellcheck="false" autocorrect="off" autocapitalize="off"></textarea>
         <div class="row" id="chatActions">
           <div class="row" id="chatRoutes" role="group" aria-label="Harness for the next reply">
-            <button class="row" id="chatCodex"><span>Codex<span class="suffix"> CLI</span></span></button><button class="row" id="chatClaude"><span>Claude<span class="suffix"> Code</span></span></button>
+            <button class="row" id="chatCodex"><span>Codex<span class="suffix"> CLI</span></span></button>
+            <button class="row" id="chatClaude"><span>Claude<span class="suffix"> Code</span></span></button>
+            <button class="row" id="chatCursor"><span>Cursor<span class="suffix"> CLI</span></span></button>
           </div>
           <input id="chatModel" aria-label="Optional CLI model ID" placeholder="CLI default" maxlength="120" spellcheck="false" autocomplete="off" title="Model ID or alias supported by this CLI. Leave blank for its default.">
           <button class="end primary" id="chatSend">Send ↑</button><button class="end danger" id="chatStop" hidden>Stop</button>
@@ -57,6 +60,12 @@
       </div>
       <div class="row" id="chatFoot"><button class="link" id="chatPreview">View context</button><small id="chatScope"></small></div>
       <small id="chatIssue" role="status" hidden></small>
+      <details id="cursorSetup" hidden><summary>Set up Cursor CLI on Mac</summary>
+        <small>Run these commands in Terminal. The installer creates the agent and cursor-agent commands in ~/.local/bin. GhostPlex checks again automatically.</small>
+        <pre>curl https://cursor.com/install -fsS | bash
+~/.local/bin/cursor-agent login
+~/.local/bin/cursor-agent status</pre>
+      </details>
     </div>
   </div>
   <div id="studioDivider" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Resize artifact workspace" aria-controls="studio" hidden></div>
@@ -110,6 +119,48 @@
   <section><h2>Handoffs</h2><div id="handoffs"></div><div id="pages" class="row pager"></div><small>Only a published acknowledgement changes status.</small></section>
   <section><h2 class="row">Project agents<button class="link end" id="manageAgents" disabled>Manage</button></h2><div id="agents"></div><small id="setup" hidden>Choose Assign work → Other agent to use a Context Capsule without MCP.</small><small>Settings and last recorded activity, not online status or proof of receipt.</small></section>
 </aside>
+<dialog id="profileDialog" aria-labelledby="profileTitle">
+  <header class="row"><h1 id="profileTitle">Harness profiles</h1><span class="badge">Private chat</span></header>
+  <div class="scroll">
+    <p id="profileScope"></p>
+    <div id="profileTabs" role="group" aria-label="Select a profile to edit"></div>
+    <div id="profileEditor">
+      <div class="row"><label for="profileModel">Default model</label><button class="link end" id="profileReset">Reset this profile</button></div>
+      <div class="row" id="modelField"><input id="profileModel" placeholder="CLI default" maxlength="120" autocomplete="off" spellcheck="false" aria-describedby="profileHint"><button id="browseModels" aria-haspopup="dialog">Browse models…</button></div>
+      <div class="row" id="profileExamples"></div>
+      <small id="modelNotice" role="status" hidden></small>
+      <small id="profileHint"></small>
+      <div class="pair">
+        <div><label for="profileEffort">Reasoning effort</label><select id="profileEffort"></select></div>
+        <div id="verbosityField"><label for="profileVerbosity">Response detail</label><select id="profileVerbosity"><option value="">CLI default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
+        <div id="budgetField"><label for="profileBudget">API budget per reply (USD)</label><input inputmode="numeric" id="profileBudget" pattern="[1-9][0-9]?|100" placeholder="Optional · 1–100"></div>
+        <div><label for="profileHistory">Conversation history</label><select id="profileHistory"><option value="0">Up to 20 exchanges</option><option value="10">Last 10 exchanges</option><option value="5">Last 5 exchanges</option><option value="2">Last 2 exchanges</option><option value="-1">No earlier messages</option></select></div>
+        <div><label for="profileTimeout">Reply timeout</label><select id="profileTimeout"><option value="1">1 minute</option><option value="2">2 minutes</option><option value="0">5 minutes (default)</option><option value="10">10 minutes</option><option value="15">15 minutes</option></select></div>
+      </div>
+      <small>History counts completed question–answer pairs. Pinned notes and selected artifacts are separate. Check View context before sending.</small>
+    </div>
+    <div id="profileStatus"><strong id="profileAccess"></strong><small id="profilePath"></small></div>
+    <p role="alert" id="profileError" hidden></p>
+  </div>
+  <footer class="row"><small id="profileChanges"></small><button class="end" id="profileCancel">Cancel</button><button class="primary" id="profileSave">Save profiles</button></footer>
+</dialog>
+<dialog id="modelDialog" aria-labelledby="modelTitle">
+  <header class="row"><h1 class="row" id="modelTitle"></h1><button id="modelRefresh">Refresh</button></header>
+  <div id="modelFilter">
+    <input id="modelSearch" type="search" placeholder="Search by name or model ID" aria-label="Search models" autocomplete="off" spellcheck="false">
+    <small id="modelStatus" role="status"></small>
+  </div>
+  <div class="scroll" id="modelResults" role="group" aria-label="Models"></div>
+  <footer class="row"><button class="link" id="modelDefault">Use CLI default</button><button class="end" id="modelCancel">Cancel</button></footer>
+</dialog>
+<dialog id="debugDialog" aria-labelledby="debugTitle">
+  <header class="row"><h1 id="debugTitle">Debug details</h1><span class="badge">Local only</span></header>
+  <div class="scroll">
+    <p id="debugHelp"></p>
+    <pre id="debugReport" tabindex="0" hidden></pre>
+  </div>
+  <footer class="row"><small id="debugFeedback" role="status"></small><button class="end" id="debugClose">Close</button><button class="primary" id="debugCopy">Copy debug info</button></footer>
+</dialog>
 <dialog id="chatDialog" aria-labelledby="chatHeading">
   <header><h1 id="chatHeading"></h1></header>
   <div class="scroll">
@@ -155,6 +206,12 @@
         <label for="threadName">Thread name</label>
         <input id="threadName" placeholder="e.g. csv-export" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-describedby="threadHint">
         <small id="threadHint" aria-live="polite"></small>
+      </div>
+      <div id="displayNameField">
+        <label for="threadDisplayName">Display name</label>
+        <input id="threadDisplayName" autocomplete="off" aria-describedby="displayNameHint">
+        <small id="displayNameHint">Local only. Leave blank to show the original thread ID. Agents still use the same ID.</small>
+        <small id="displayNameLimit" hidden>Shorten the display name to 80 characters or fewer.</small>
       </div>
       <label for="threadDescription">Description (optional)</label>
       <textarea id="threadDescription" rows="2" aria-describedby="descriptionLimit" placeholder="What belongs in this thread?"></textarea>

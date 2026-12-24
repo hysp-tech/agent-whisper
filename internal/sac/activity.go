@@ -232,15 +232,18 @@ func (tx snapshot) draftQueue(ctx context.Context, a *Activity, drafts int) erro
 }
 
 func (tx snapshot) threads(ctx context.Context, selected, marks string, preview bool) ([]ThreadSummary, error) {
-	var exists bool
-	if err := tx.QueryRowContext(ctx, threadsExist).Scan(&exists); err != nil {
+	var exists, labels bool
+	if err := tx.QueryRowContext(ctx, threadSchema).Scan(&exists, &labels); err != nil {
 		return nil, err
 	}
-	metadata := `, settings(name,description,pinned,archived,version) AS (SELECT '','',0,0,0 WHERE 0)`
-	if exists {
+	metadata := `, settings(name,description,pinned,archived,version,display_name) AS (SELECT '','',0,0,0,'' WHERE 0)`
+	if exists && !labels {
+		metadata = `, settings AS (SELECT *, '' AS display_name FROM desktop_threads)`
+	} else if exists {
 		metadata = `, settings AS (SELECT * FROM desktop_threads)`
 	}
 	rows, err := tx.QueryContext(ctx, marks+metadata+` SELECT t.thread, max(head), coalesce(m.rev,0),
+		CASE WHEN ?2 THEN coalesce(s.display_name,'') ELSE '' END,
 		CASE WHEN ?2 THEN coalesce(s.description,'') ELSE '' END, coalesce(s.pinned,0), coalesce(s.archived,0), coalesce(s.version,0) FROM (
 		SELECT thread, max(rev) AS head FROM entries GROUP BY thread
 		UNION ALL SELECT DISTINCT thread, 0 FROM drafts
@@ -256,7 +259,7 @@ func (tx snapshot) threads(ctx context.Context, selected, marks string, preview 
 	var threads []ThreadSummary
 	for rows.Next() {
 		var t ThreadSummary
-		if err := rows.Scan(&t.Name, &t.Head, &t.Seen, &t.Description, &t.Pinned, &t.Archived, &t.Version); err != nil {
+		if err := rows.Scan(&t.Name, &t.Head, &t.Seen, &t.DisplayName, &t.Description, &t.Pinned, &t.Archived, &t.Version); err != nil {
 			return nil, err
 		}
 		threads = append(threads, t)

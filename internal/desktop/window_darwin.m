@@ -4,12 +4,27 @@
 #import <WebKit/WebKit.h>
 #import "_cgo_export.h"
 
+static NSString *const debugKey = @"GhostPlexDebugFailedChats";
+
 @interface GhostPlexWindow : NSObject <WKScriptMessageHandlerWithReply, WKNavigationDelegate, NSWindowDelegate, NSApplicationDelegate>
 @property uintptr_t session;
+@property(assign) WKWebView *dashboard;
 @property(retain) dispatch_queue_t requests;
 @end
 
 @implementation GhostPlexWindow
+- (void)toggleChatDebug:(NSMenuItem *)sender {
+    BOOL enabled = sender.state != NSControlStateValueOn;
+    sender.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    [NSUserDefaults.standardUserDefaults setBool:enabled forKey:debugKey];
+    dispatch_async(self.requests, ^{
+        dashboardDebug(self.session, enabled);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self.dashboard evaluateJavaScript:@"window.dispatchEvent(new Event('chat-debug-changed'))" completionHandler:nil];
+        });
+    });
+}
+
 // The page supplies bytes and a suggested name, never a destination. Export
 // the original source, not the sandboxed preview or the surrounding chat.
 - (void)saveArtifact:(WKScriptMessage *)message reply:(void (^)(id, NSString *))reply {
@@ -100,6 +115,9 @@ void showDashboard(uintptr_t session, const char *html) {
         NSImage *icon = NSApp.applicationIconImage;
         NSMenu *bar = [[NSMenu alloc] init];
         NSMenu *app = submenu(bar, @"GhostPlex");
+        NSMenuItem *debug = [app addItemWithTitle:@"Debug Failed Chats" action:@selector(toggleChatDebug:) keyEquivalent:@""];
+        debug.toolTip = @"Keep sanitized failure reports for new private chats in memory. Turn off to clear reports.";
+        [app addItem:NSMenuItem.separatorItem];
         [app addItemWithTitle:@"Close Window" action:@selector(performClose:) keyEquivalent:@"w"];
         [app addItemWithTitle:@"Quit GhostPlex" action:@selector(terminate:) keyEquivalent:@"q"];
         NSMenu *edit = submenu(bar, @"Edit");
@@ -113,6 +131,10 @@ void showDashboard(uintptr_t session, const char *html) {
         GhostPlexWindow *bridge = [[GhostPlexWindow alloc] init];
         NSApp.delegate = bridge;
         bridge.session = session;
+        debug.target = bridge;
+        BOOL enabled = [NSUserDefaults.standardUserDefaults boolForKey:debugKey];
+        debug.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+        dashboardDebug(session, enabled);
         bridge.requests = dispatch_queue_create("ghostplex.dashboard", DISPATCH_QUEUE_SERIAL);
         WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
         config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
@@ -128,6 +150,7 @@ void showDashboard(uintptr_t session, const char *html) {
         window.contentMinSize = NSMakeSize(780, 520);
         window.releasedWhenClosed = NO;
         WKWebView *view = [[WKWebView alloc] initWithFrame:frame configuration:config];
+        bridge.dashboard = view;
         view.navigationDelegate = bridge;
         window.contentView = view;
         [view loadHTMLString:[NSString stringWithUTF8String:html] baseURL:nil];

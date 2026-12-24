@@ -26,6 +26,8 @@ type session struct {
 	preview    *dispatchPlan
 	connection *connectionPreview
 	jobs       map[string]*job
+	catalog    *catalogJob
+	debug      *chatReports
 }
 
 type request struct {
@@ -35,6 +37,8 @@ type request struct {
 	Revision           *artifactRevision
 	Panel              *artifactPanel
 	Model, Pin         string
+	Profiles           map[string]harnessProfile
+	ProfileVersion     int64
 	Status             string
 	Background         string
 	Revisions          []int64
@@ -272,10 +276,16 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 		return s.applyConnection(ctx, r.Token, r.Code)
 	case "snapshot":
 		return s.snapshot(ctx, r)
+	case "startCatalog", "readCatalog", "cancelCatalog":
+		return s.catalogRequest(r)
+	case "saveProfiles":
+		return nil, s.saveProfiles(ctx, r.Profiles)
 	case "chatPanel":
 		return nil, s.savePanel(ctx, r.Thread, r.Panel)
 	case "chatFamily":
 		return s.artifactFamily(ctx, r.Thread, r.ID, r.Before)
+	case "chatDebug":
+		return s.debug.read(r.Thread, r.ID)
 	case "chatHistory":
 		if r.Before < 1 {
 			return nil, errors.New("select an older page")

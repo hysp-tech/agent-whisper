@@ -163,7 +163,7 @@ function initWorkspace(revise) {
     version.value = a.key;
     version.disabled = a.group.length === 1;
     $('compare').disabled = version.disabled;
-    const provider = a.turn.Harness === 'claude' ? 'Claude Code' : 'Codex CLI';
+    const provider = harnessNames[a.turn.Harness] || a.turn.Harness;
     const fork = a.parent && a.parent.version !== a.version-1 ? ` · from v${a.parent.version}` : '';
     $('studioOrigin').textContent = `${provider} · ${stamp(a.turn.Started)}${fork}`;
     // Polls, sends and harness switches must leave the live preview alone.
