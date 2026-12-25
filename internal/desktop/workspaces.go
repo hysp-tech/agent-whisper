@@ -261,7 +261,7 @@ func (s *session) workspaceAction(ctx context.Context, r request) (any, error) {
 			return nil, err
 		}
 		// Validate the new view before dropping any previews, review tokens or reports.
-		next := session{project: p, registry: s.registry, envVault: s.envVault, githubTransport: s.githubTransport}
+		next := session{project: p, registry: s.registry, envVault: s.envVault, githubTransport: s.githubTransport, ghAPI: s.ghAPI}
 		next.setChatDebug(s.debug != nil)
 		v, err := next.snapshot(ctx, request{Thread: r.Thread, Private: true})
 		if err != nil {

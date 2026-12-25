@@ -90,6 +90,12 @@ func (s *session) chatAdapter(name string, profile harnessProfile, tools toolPol
 	}
 	pos := len(a.args)
 	if name == "codex" {
+		a.failureHint = func(stderr []byte) chatHint {
+			if modelUnavailable(strings.ToLower(string(stderr))) {
+				return codexModelHint
+			}
+			return ""
+		}
 		if tools.Web {
 			a.search = &webSearch{activity: "unreported"}
 			a.args, a.unwrap = codexArgs(true), a.search.decode
@@ -230,6 +236,8 @@ func (s *session) sandboxCursor(cmd *exec.Cmd, home string) error {
 // Only fixed, actionable messages can cross into the conversation, never
 // the matching diagnostic (which may include prompt or account details).
 type chatHint string
+
+const codexModelHint chatHint = "Codex reported an unavailable or unsupported model. Clear the model override and Profiles → Codex → Default model to use the CLI default, then retry."
 
 func (h chatHint) Error() string { return string(h) }
 

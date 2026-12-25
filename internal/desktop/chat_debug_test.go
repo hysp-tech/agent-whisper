@@ -26,6 +26,9 @@ exit 17`)
 		return waitChat(t, s, "failed")
 	}
 	first := send()
+	if first.latest().Failure != codexModelHint.Error() || first.latest().Answer != "" {
+		t.Fatal("expected actionable, sanitized model hint without enabling debug")
+	}
 	if first.DebugTurns != nil {
 		t.Fatal("debug on by default")
 	}
@@ -73,7 +76,7 @@ exit 17`)
 	}
 	other := &session{project: s.project}
 	other.setChatDebug(true)
-	if c, err := other.conversation(ctx, "main", 0); err != nil || len(c.DebugTurns) != 0 || c.latest().Answer != "" || c.latest().Failure != "" {
+	if c, err := other.conversation(ctx, "main", 0); err != nil || len(c.DebugTurns) != 0 || c.latest().Answer != "" || c.latest().Failure != codexModelHint.Error() {
 		t.Fatal("report persisted", err)
 	}
 }

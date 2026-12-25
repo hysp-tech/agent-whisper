@@ -87,14 +87,25 @@ type chatTrace struct {
 // Diagnostics can echo the whole request, even in the middle of an error line.
 var httpStatus = regexp.MustCompile(`(?i)\b(?:http(?:/[0-9.]+)?|status(?: code)?)[ :=]+([45][0-9]{2})\b`)
 
+func modelUnavailable(text string) bool {
+	for _, pattern := range []string{"model_not_found", "unknown model", "model not found", "invalid model", "unsupported model", "model is not supported", "model does not exist", "model is not available", "does not support this model"} {
+		if strings.Contains(text, pattern) {
+			return true
+		}
+	}
+	return false
+}
+
 func failureSignals(stderr []byte) string {
 	text := strings.ToLower(string(stderr))
 	var signals []string
 	if m := httpStatus.FindStringSubmatch(text); m != nil {
 		signals = append(signals, "HTTP "+m[1])
 	}
+	if modelUnavailable(text) {
+		signals = append(signals, "model unavailable or unsupported")
+	}
 	for _, group := range [][]string{
-		{"model unavailable or unsupported", "model_not_found", "unknown model", "model not found", "invalid model", "unsupported model", "model is not supported", "model does not exist", "model is not available", "does not support this model"},
 		{"sign-in or authorization", "unauthorized", "unauthenticated", "authentication required", "not logged in", "invalid_api_key", "token expired", "forbidden"},
 		{"usage limit", "rate limit", "rate_limit", "resource_exhausted", "insufficient_quota"},
 		{"unsupported CLI option", "unknown option", "unrecognized option", "unexpected argument", "unknown argument", "unknown flag"},

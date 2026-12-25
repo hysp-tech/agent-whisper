@@ -24,6 +24,8 @@ import (
 type session struct {
 	resourceReview            *resourceReview
 	githubTransport           http.RoundTripper
+	ghAPI                     ghAPI
+	githubPlan                *githubPlan
 	device                    *githubDevice
 	registry                  *sql.DB
 	pickedFolder, folderToken string
@@ -44,8 +46,9 @@ type session struct {
 }
 
 type request struct {
+	budgeted                      bool // From the saved harness profile, never from the renderer.
 	Resource                      resource
-	ResourceEpoch                 string
+	ResourceEpoch, Worktree       string
 	Repositories                  []string
 	Scope, Destination, NewThread string
 	Workspace                     workspaceSettings
@@ -304,7 +307,7 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 		return nil, workspaceChanged
 	}
 	switch r.Action {
-	case "resources", "resourceAdd", "resourceSelect", "resourceEdit", "resourceRemove", "resourcePolicy", "resourceReview", "resourceRun", "resourceCheckout", "resourceInspect", "githubConnect", "githubDisconnect", "githubDiscover", "githubDevice", "githubPoll", "githubCancel":
+	case "resourceGHCheck", "resourceGHApply", "resources", "resourceMap", "resourceUnmap", "resourceClone", "resourceAutoReads", "resourceTransfer", "resourceAdd", "resourceSelect", "resourceEdit", "resourceRemove", "resourcePolicy", "resourceReview", "resourceRun", "resourceCheckout", "resourceInspect", "githubTokenPage", "githubDevicePage", "githubConnect", "githubDisconnect", "githubDiscover", "githubDevice", "githubPoll", "githubCancel":
 		return s.resourceAction(ctx, r)
 	case "readWorkspace", "editWorkspace", "createWorkspace", "switchWorkspace", "transferChat", "searchWorkspace":
 		return s.workspaceAction(ctx, r)
@@ -390,6 +393,11 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 			return store.Propose(ctx, sac.Publish{Thread: r.Thread, Base: r.Base, Kind: "message", Text: *r.Text})
 		}
 		id, err := store.SaveThread(ctx, r.Thread, r.Settings, r.Action == "createThread", r.Text)
+		if err == nil && r.Action == "createThread" && s.registry != nil {
+			if e := s.seedResources(ctx, r.Thread); e != nil {
+				return nil, errors.New("Thread created, but defaults could not be applied. Check Repos in the new thread.")
+			}
+		}
 		return sac.Proposal{ID: id}, err
 	case "subscriptions":
 		lock, err := claim(filepath.Join(s.project.Space, "subscriptions.lock"))

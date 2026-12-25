@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -20,7 +21,7 @@ import (
 )
 
 // Only native code sees a device code or a saved token. The web view gets
-// the short user code and a random account ID, never a reusable credential.
+// the short user code and an account handle, never a reusable credential.
 type githubAccount struct{ ID, Login string }
 type githubDevice struct {
 	code, client  string
@@ -50,19 +51,40 @@ func (s *session) githubAccounts(ctx context.Context) ([]githubAccount, error) {
 	return accounts, rows.Err()
 }
 
-func (s *session) githubToken(ctx context.Context, id string) (string, error) {
+func (s *session) githubAccess(ctx context.Context, id string) (githubAccess, error) {
+	a := githubAccess{s: s}
 	if id == "" {
-		return "", nil
+		return a, nil
 	}
-	var exists bool
-	if err := s.registry.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM github_accounts WHERE id=?)", id).Scan(&exists); err != nil || !exists {
-		return "", errResources
+	var login string
+	if err := s.registry.QueryRowContext(ctx, "SELECT login FROM github_accounts WHERE id=?", id).Scan(&login); err != nil {
+		return a, errResources
+	}
+	if strings.HasPrefix(id, "gh:") {
+		var n int64
+		if _, err := fmt.Sscanf(id, "gh:%d:", &n); err != nil || n <= 0 || !strings.HasPrefix(id, cliPrefix(n)) {
+			return a, errResources
+		}
+		a.cli = ghIdentity{Login: login, ID: n}
+		return a, nil
 	}
 	token, err := s.vault().get("github:" + id)
 	if err != nil || token == "" {
-		return "", errors.New("GitHub account unavailable. Check Keychain or reconnect.")
+		reason := "unavailable"
+		var status keychainStatus
+		if errors.As(err, &status) {
+			reason = status.Error()
+		}
+		return a, fmt.Errorf("GitHub account @%s: Keychain %s. Use GitHub CLI or reconnect the account.", login, reason)
 	}
-	return token, nil
+	a.token = token
+	return a, nil
+}
+
+type githubHTTPError int
+
+func (status githubHTTPError) Error() string {
+	return fmt.Sprintf("GitHub returned HTTP %d. Check repository, branch, sign-in, permissions and rate limits.", status)
 }
 
 func (s *session) githubJSON(ctx context.Context, token, endpoint string, body any, out any) error {
@@ -95,7 +117,7 @@ func (s *session) githubJSON(ctx context.Context, token, endpoint string, body a
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("GitHub returned HTTP %d. Check repository, branch, sign-in, permissions and rate limits.", resp.StatusCode)
+		return githubHTTPError(resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20+1))
 	if err != nil || len(raw) > 2<<20 || (token != "" && bytes.Contains(raw, []byte(token))) || json.Unmarshal(raw, out) != nil {
@@ -107,6 +129,19 @@ func (s *session) githubJSON(ctx context.Context, token, endpoint string, body a
 func (s *session) githubAction(ctx context.Context, r request) (any, error) {
 	var token string
 	switch r.Action {
+	case "githubTokenPage", "githubDevicePage":
+		// Only open fixed GitHub destinations, never a URL from the renderer or API.
+		target := "https://github.com/settings/personal-access-tokens/new?name=GhostPlex"
+		if r.Action == "githubDevicePage" {
+			if s.device == nil || time.Now().After(s.device.expires) {
+				return nil, errors.New("Start GitHub sign-in first.")
+			}
+			target = "https://github.com/login/device"
+		}
+		if exec.CommandContext(ctx, "/usr/bin/open", target).Run() != nil {
+			return nil, fmt.Errorf("Open %s in your browser.", target)
+		}
+		return nil, nil
 	case "githubDevice":
 		client := githubClientID()
 		if client == "" {
@@ -165,19 +200,22 @@ func (s *session) githubAction(ctx context.Context, r request) (any, error) {
 		if n, _ := result.RowsAffected(); n != 1 {
 			return nil, errResources
 		}
-		if s.vault().remove("github:"+id) != nil {
+		if !strings.HasPrefix(id, "gh:") && s.vault().remove("github:"+id) != nil {
 			return nil, errors.New("Account disconnected. Remove the leftover GitHub credential in Keychain Access.")
 		}
 		return nil, nil
 	case "githubDiscover":
-		secret, err := s.githubToken(ctx, r.Resource.Account)
-		if err != nil || secret == "" || r.ID < 1 || r.ID > 1000 {
+		access, err := s.githubAccess(ctx, r.Resource.Account)
+		if err != nil {
+			return nil, err
+		}
+		if r.Resource.Account == "" || r.ID < 1 || r.ID > 1000 {
 			return nil, errResources
 		}
 		var results []struct {
 			Name string `json:"full_name"`
 		}
-		err = s.githubJSON(ctx, secret, fmt.Sprintf("/user/repos?sort=updated&per_page=100&page=%d", r.ID), nil, &results)
+		err = access.api(ctx, fmt.Sprintf("/user/repos?sort=updated&per_page=100&page=%d", r.ID), nil, &results)
 		if err != nil {
 			return nil, err
 		}
@@ -218,6 +256,7 @@ type githubRow struct {
 	Name        string                     `json:"name,omitempty"`
 	Path        string                     `json:"path,omitempty"`
 	FullName    string                     `json:"full_name,omitempty"`
+	Visibility  string                     `json:"visibility,omitempty"`
 	Default     string                     `json:"default_branch,omitempty"`
 	Description string                     `json:"description,omitempty"`
 	Number      int                        `json:"number,omitempty"`
@@ -234,19 +273,31 @@ type githubRow struct {
 var searchTerm = regexp.MustCompile(`^[a-zA-Z0-9_./-]{1,100}$`)
 
 func (s *session) githubOperation(ctx context.Context, x resource, p resourceOp) (string, error) {
-	token, err := s.githubToken(ctx, x.Account)
+	access, err := s.githubAccess(ctx, x.Account)
 	if err != nil {
 		return "", err
 	}
 	root := "/repos/" + x.Name
 	num := strconv.Itoa(p.Number)
-	get := func(path string, out any) error { return s.githubJSON(ctx, token, path, nil, out) }
+	get := func(path string, out any) error { return access.api(ctx, path, nil, out) }
 	var row githubRow
 	var rows []githubRow
 	var out any = &row
 	switch p.Tool {
 	case "github_repository":
 		err = get(root, &row)
+		if errors.Is(err, githubHTTPError(http.StatusNotFound)) {
+			if x.Account == "" {
+				return "", errors.New("GitHub returned HTTP 404. This anonymous check cannot see private repositories. Check the owner and repository name or choose an account with access. Choose Use GitHub CLI to check with your signed-in account.")
+			}
+			if access.cli.ID != 0 {
+				return "", fmt.Errorf("GitHub returned HTTP 404 for @%s. Check the repository name and this account’s access.", access.cli.Login)
+			}
+			return "", errors.New("GitHub returned HTTP 404. Check the owner and repository name, then confirm the saved account and its token have access to this repository.")
+		}
+		if err == nil && !strings.EqualFold(row.FullName, x.Name) {
+			return "", errors.New("GitHub did not return the requested repository. Check the owner and name.")
+		}
 	case "github_read_file":
 		path := root + "/contents/" + (&url.URL{Path: p.Path}).EscapedPath()
 		if x.Branch != "" {
@@ -257,7 +308,7 @@ func (s *session) githubOperation(ctx context.Context, x resource, p resourceOp)
 			return "", err
 		}
 		raw, e := base64.StdEncoding.DecodeString(file.Content)
-		if e != nil || file.Type != "file" || file.Encoding != "base64" || (token != "" && bytes.Contains(raw, []byte(token))) {
+		if e != nil || file.Type != "file" || file.Encoding != "base64" || (access.token != "" && bytes.Contains(raw, []byte(access.token))) {
 			return "", errors.New("Not a supported text file.")
 		}
 		return textResult(raw)
@@ -291,11 +342,11 @@ func (s *session) githubOperation(ctx context.Context, x resource, p resourceOp)
 			out = checks.Runs
 		}
 	case "github_create_issue":
-		err = s.githubJSON(ctx, token, root+"/issues", map[string]string{"title": p.Title, "body": p.Body}, &row)
+		err = access.api(ctx, root+"/issues", map[string]string{"title": p.Title, "body": p.Body}, &row)
 	case "github_comment":
-		err = s.githubJSON(ctx, token, root+"/issues/"+num+"/comments", map[string]string{"body": p.Body}, &row)
+		err = access.api(ctx, root+"/issues/"+num+"/comments", map[string]string{"body": p.Body}, &row)
 	case "github_create_pr":
-		err = s.githubJSON(ctx, token, root+"/pulls", map[string]any{"title": p.Title, "body": p.Body, "head": p.Head, "base": p.Base, "draft": true}, &row)
+		err = access.api(ctx, root+"/pulls", map[string]any{"title": p.Title, "body": p.Body, "head": p.Head, "base": p.Base, "draft": true}, &row)
 	default:
 		return "", errResources
 	}

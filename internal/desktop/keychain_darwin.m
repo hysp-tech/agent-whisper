@@ -21,12 +21,13 @@ int envPut(const char *account, const char *value) {
     }
 }
 
-char *envGet(const char *account) {
+char *envGet(const char *account, int *status) {
     @autoreleasepool {
         NSMutableDictionary *query = envQuery(account);
         query[(id)kSecReturnData] = @YES;
         CFTypeRef data = NULL;
-        if (SecItemCopyMatching((CFDictionaryRef)query, &data) != errSecSuccess) return NULL;
+        *status = SecItemCopyMatching((CFDictionaryRef)query, &data);
+        if (*status != errSecSuccess) return NULL;
         NSString *value = [[NSString alloc] initWithData:(NSData *)data encoding:NSUTF8StringEncoding];
         CFRelease(data);
         char *copy = value ? strdup(value.UTF8String) : NULL;

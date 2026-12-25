@@ -175,6 +175,24 @@ func (s *session) serverValues(srv registeredServer, ref string) (map[string]str
 	return nil, errKeychain
 }
 
+type keychainStatus int
+
+func (k keychainStatus) Error() string {
+	switch k {
+	case -25300:
+		return "item not found"
+	case -25308:
+		return "interaction not allowed"
+	case -25293:
+		return "authorization failed"
+	case -128:
+		return "access canceled"
+	default:
+		return fmt.Sprintf("read failed (OSStatus %d)", k)
+	}
+}
+func (k keychainStatus) Unwrap() error { return errKeychain }
+
 var errKeychain = errors.New("Cannot access saved values. Check macOS Keychain or re-enter the values.")
 
 func (s *session) replaceValues(v *registry, old, next registeredServer, input map[string]string) (string, error) {

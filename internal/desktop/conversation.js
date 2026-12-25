@@ -115,7 +115,7 @@ function initConversation() {
   const reviewMCP = initGateway(addResult,t => {
     const args = request();
     if (sending || !sameTools(args.Tools,current.Conversation.Tools || chatOnly) || args.Base !== t.ID || args.Client !== t.Harness || !args.Token ||
-        args.Text || args.Revision || args.IncludeMemory || draft.pinEdited || (args.Model || profile().Model || '') !== (t.Model || '')) return null;
+        args.Text || args.Worktree || args.Revision || args.IncludeMemory || draft.pinEdited || (args.Model || profile().Model || '') !== (t.Model || '')) return null;
     return async text => {
       if (sending || page !== 'chat' || thread !== args.Thread || draft.pinEdited ||
           JSON.stringify(args) !== JSON.stringify(request())) throw Error('Chat settings changed.');
@@ -144,7 +144,7 @@ function initConversation() {
   $('chatTools').onclick = () => tools(current,draft);
   function repos(v,manage=false) {
     const d=drafts.get(draftKey(v.WorkspaceID,v.Thread));
-    return openResources(v,manage,epoch=>{if(d)d.resourceEpoch=epoch;});
+    return openResources(v,manage,epoch=>{if(d)d.resourceEpoch=epoch;},d?.client);
   }
   $('chatRepos').onclick = () => repos(current);
   $('chatMCP').onclick = () => tools(current,draft,false,true);
@@ -255,14 +255,7 @@ function initConversation() {
       draft.tools = c.Tools || chatOnly;
       draft.resourceEpoch = c.Resources?.Epoch || '';
     }
-    const active = (c.Resources?.Items || []).filter(x=>c.Resources.Selected[x.ID]);
-    $('chatRepos').hidden = !c.Resources;
-    $('chatRepos').textContent = `Repos ${active.length}`;
-    $('repoChips').hidden = !active.length;
-    $('repoChips').replaceChildren(...active.map(x=>{
-      const chip=button((c.Resources.Selected[x.ID]==='pin'?'★ ':'')+x.Name,()=>$('chatRepos').click(),'badge');
-      chip.title=[x.Agent,x.Branch,accessNames[x.Permission]].filter(Boolean).join(' · ');return chip;
-    }));
+    if (changed || draft.treeEpoch!==c.Resources?.Epoch) draft.tree='';
     syncModel();
     if (!draft.pinEdited) draft.pin = c.Pin;
     if (updated) {
@@ -416,6 +409,49 @@ function initConversation() {
     finally { loading = false; }
   };
 
+  // Use exactly the same visibility list as the native prompt, including on
+  // harness changes. Keep the dropdown stable across polls and keystrokes.
+  let displayedRepos;
+  function renderRepos(resources,client,web,busy) {
+    const tree=$('taskTree'), box=$('repoChips'), buttonRepos=$('chatRepos');
+    const items=resources?.Items || [], selected=resources?.Selected || {};
+    const hints=resources?.Visible?.[client] || [];
+    const budgeted=!!profile().Budget;
+    const active=hints.filter(x=>selected[x.ID]);
+    const trees=items.filter(x=>x.Kind==='worktree' && x.OwnerThread===current.Thread && active.some(h=>h.ID===x.ID));
+    const supported=['codex','claude'].includes(client) && !web;
+    if(!supported || !trees.some(x=>x.ID===draft.tree))draft.tree='';
+    const key=JSON.stringify([current.WorkspaceID,current.Thread,resources?.Epoch,hints,client,web,budgeted,busy,draft.tree]);
+    if(key===displayedRepos)return hints.length;
+    displayedRepos=key;
+    buttonRepos.hidden=!resources;
+    buttonRepos.textContent=`Repos ${active.length}`;
+    box.hidden=!items.length;
+    box.replaceChildren();
+    const choose=(text,cls='badge')=>{const chip=button(text,()=>buttonRepos.click(),cls);chip.disabled=busy;box.append(chip);return chip;};
+    if(!hints.length && items.length)choose('Mira sees no resources · Choose repos…','link');
+    if(hints.length)box.append(el('small','','Mira sees'));
+    for(const x of hints){
+      const auto=!web && !budgeted && (x.AutoRead || x.ID===draft.tree);
+      const mode=!selected[x.ID]?'discoverable':auto?'auto reads':x.AutoRead?'auto paused':'review';
+      const chip=choose((selected[x.ID]==='pin'?'★ ':'')+x.Name+' · '+mode,auto?'badge automatic':'badge');
+      chip.title=[x.Kind,x.Branch,accessNames[x.Permission],mode].filter(Boolean).join(' · ');
+    }
+    const inactive=items.filter(x=>selected[x.ID] && !active.some(h=>h.ID===x.ID));
+    if(budgeted && hints.some(h=>h.AutoRead))box.append(el('small','','Claude budget · review reads'));
+    if(inactive.length)choose(inactive.some(x=>x.Agent && x.Agent!==client)?'Transfer worktree…':`${inactive.length} unavailable…`,'link');
+    $('worktreeRoute').hidden=!trees.length;
+    tree.hidden=!supported;tree.disabled=busy;
+    tree.replaceChildren(new Option('Temporary directory',''),...trees.map(x=>new Option('Run in '+x.Branch,x.ID)));
+    tree.value=draft.tree||'';
+    $('treeNotice').textContent=!supported ? 'Worktree via GhostPlex only. For a worktree directory, use Codex or Claude with live web off.' : draft.tree ? (budgeted ? 'This reply: trusted task directory. Claude budget set · review reads.' : 'This reply: trusted task directory. Automatic reads can send files to the provider in up to 3 extra calls. Writes require review.') : 'Optional worktree run for one reply.';
+    return hints.length;
+  }
+  $('taskTree').onchange=()=>{
+    draft.tree=$('taskTree').value;draft.treeEpoch=current.Conversation.Resources?.Epoch;
+    controls();
+  };
+
   function controls() {
     const c = current.Conversation, last = latest(current), client = draft.client;
     const p = profile(), included = p.History < 0 ? 0 : Math.min(c.Included,p.History || c.Included);
@@ -464,7 +500,9 @@ function initConversation() {
     toolsButton.classList.toggle('web',policy.Web || !!policy.Python || !!policy.MCP);
     toolsButton.title = `Tools · ${toolLabel(policy)}`;
     toolsButton.setAttribute('aria-label',toolsButton.title);
-    const scope = unsupported ? 'Live web unavailable' : client === 'cursor' ? 'Ask mode · Empty workspace' + (policy.Python ? ' · Local Python' : '') + (policy.MCP ? ' · MCP · ask first' : '') : toolLabel(policy);
+    const visible=renderRepos(c.Resources,client,policy.Web,running || sending);
+    let scope = unsupported ? 'Live web unavailable' : client === 'cursor' ? 'Ask mode · Empty workspace' + (policy.Python ? ' · Local Python' : '') + (policy.MCP ? ' · MCP · ask first' : '') : toolLabel(policy);
+    if(visible)scope=scope.replace('Chat · No tools','Chat').replace('Empty workspace','isolated CLI')+' · GhostPlex resources';
     const context = p.History === -1 ? 'No prior messages' : (c.Omitted || included < c.Included) && !running ? 'Some turns omitted' : '';
     $('chatScope').textContent = [names[client],p.Version && (model.value.trim() ? `${model.value.trim()} (one reply)` : model.placeholder),overrides,context,scope,'Provider charges may apply'].filter(Boolean).join(' · ');
     $('chatSend').hidden = running && !!job;
@@ -485,15 +523,20 @@ function initConversation() {
     else issue = modelIssue(client,model.value.trim() || p.Model,p.Effort);
     const providerWarning = client === 'codex' && (model.value.trim() || p.Model || '').includes(':')
       ? 'Codex ignores custom providers in config.toml. If this is a router alias, choose a bundled model in Profiles → Browse models before sending.' : '';
-    $('chatIssue').hidden = !issue && !providerWarning;
+    const command=/^\s*\/github(?:\s|$)/i.test(input.value);
+    const localGitHub=c.Resources && !draft.revision && githubIntent(input.value)!==null;
+    if(command && !localGitHub)issue=draft.revision?'Finish or cancel the artifact revision to use /github.':'Open a workspace to use /github.';
+    $('chatIssue').hidden = !!localGitHub || !issue && !providerWarning;
     $('chatIssue').textContent = issue || providerWarning;
-    $('cursorSetup').hidden = client !== 'cursor' || !!c.Paths.cursor;
-    $('chatSend').disabled = !!issue || running || sending || !input.value.trim();
+    $('cursorSetup').hidden = !!localGitHub || client !== 'cursor' || !!c.Paths.cursor;
+    $('chatSend').textContent=localGitHub?'Review GitHub…':'Send ↑';
+    $('chatSend').disabled = (!!issue && !localGitHub) || running || sending || !input.value.trim();
   }
   for (const [name,b] of Object.entries(routes)) {
     b.prepend(avatar(name));
     b.onclick = () => {
       draft.manual = true;
+      draft.tree='';
       draft.client = name;
       syncModel();
       controls();
@@ -503,13 +546,23 @@ function initConversation() {
   input.oninput = () => { draft.text = input.value; controls(); };
   model.oninput = () => { draft.models[draft.client] = model.value; controls(); };
   function request() {
-    return {ResourceEpoch:draft.resourceEpoch || '',WorkspaceVersion:activeWorkspace(current)?.Version || 0,IncludeMemory:$('includeMemory').checked,
+    return {Worktree:draft.tree || '',ResourceEpoch:draft.resourceEpoch || '',WorkspaceVersion:activeWorkspace(current)?.Version || 0,IncludeMemory:$('includeMemory').checked,
       Thread:current.Thread,Base:latest(current)?.ID || 0,Client:draft.client,ProfileVersion:profile().Version || 0,Model:model.value.trim(),
       Tools:draft.tools,Revision:draft.revision,Pin:draft.pin,Text:input.value,Token:current.Conversation.Paths[draft.client]};
   }
   $('chatSend').onclick = async () => {
     if (sending || $('chatSend').disabled || page !== 'chat' || current.Thread !== thread) return;
     const source = draft;
+    const query=githubIntent(input.value);
+    if(query!==null && !source.revision && current.Conversation.Resources){
+      const original=input.value;
+      githubAccessDialog(current.WorkspaceID,current.Thread,current.Conversation.Resources.Epoch,query,view=>{
+        source.resourceEpoch=view.Epoch;
+        if(source===draft && input.value===original)input.value=source.text='';
+        refresh(true);
+      });
+      return;
+    }
     sending = true;
     controls();
     try {
@@ -517,6 +570,7 @@ function initConversation() {
       await call('chatSend',args);
       if (source === draft) $('includeMemory').checked = false;
       if (source.revision) source.pending = args.Base;
+      source.tree='';
       source.revision = undefined;
       source.text = '';
       delete source.models[args.Client];
@@ -550,7 +604,7 @@ function initConversation() {
     try {
       const prompt = await call('chatPreview',args);
       if (page !== 'chat' || current.WorkspaceID !== space || JSON.stringify(args) !== JSON.stringify(request())) return;
-      $('chatPath').textContent = literal([args.Token || 'CLI unavailable',args.Model || profile().Model || 'CLI default',profileSummary(profile()),toolLabel(args.Tools)].filter(Boolean).join(' · '));
+      $('chatPath').textContent = literal([args.Token || 'CLI unavailable',args.Model || profile().Model || 'CLI default',profileSummary(profile()),toolLabel(args.Tools).replace('No tools','No CLI tools'),args.Worktree && 'Task worktree'].filter(Boolean).join(' · '));
       $('chatPrompt').textContent = literal(prompt);
       details(false);
     } catch(e) { notify(e.message); }
@@ -592,7 +646,7 @@ function toolTimeline(turn) {
   for (const {Kind,MS,Block} of turn.Activity) {
     const python = Kind.startsWith('python-');
     const mcp = Kind.startsWith('mcp-');
-    const text = mcp ? `MCP · ${Kind.slice(4)}` : python ? `Python · Block ${Block+1} · ${pythonStates[Kind.slice(7)] || 'Unknown'}` : titles[Kind] || 'Unknown event';
+    const text = Kind.startsWith('resource:') ? Kind.slice(9) : mcp ? `MCP · ${Kind.slice(4)}` : python ? `Python · Block ${Block+1} · ${pythonStates[Kind.slice(7)] || 'Unknown'}` : titles[Kind] || 'Unknown event';
     const row = el('li','row',text);
     if (/failed|limit|unavailable|truncated|timed out/.test(Kind)) row.classList.add('warning');
     row.append(el('span','end',(python || mcp ? 'in ' : '+')+elapsed(MS)));

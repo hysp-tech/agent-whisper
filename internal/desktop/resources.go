@@ -28,10 +28,12 @@ const resourceChatSchema = `CREATE TABLE IF NOT EXISTS resource_selection(thread
 CREATE TABLE IF NOT EXISTS resource_calls(turn_id INTEGER PRIMARY KEY, scope TEXT NOT NULL, outcome TEXT NOT NULL DEFAULT '');`
 
 type resource struct {
-	ID, Name, Kind, Role, Branch, Permission, Account string
-	Pinned, Discoverable                              bool
-	Folder, Parent, Agent, Task, Start                string
-	Health                                            string `json:",omitempty"`
+	ID, Name, Kind, Role, Branch, Permission, Account   string
+	Pinned, Discoverable, NewThreads                    bool
+	CheckoutID, OwnerThread, OwnerVersion, GrantVersion string
+	Managed                                             bool
+	Folder, Parent, Agent, Task, Start                  string
+	Health                                              string `json:",omitempty"`
 }
 
 type resourceBook struct {
@@ -43,6 +45,9 @@ type resourceBook struct {
 type resourceView struct {
 	resourceBook
 	Selected      map[string]string
+	AutoReads     map[string]string
+	Visible       map[string][]resourceHint
+	thread        string
 	Epoch         string
 	Accounts      []githubAccount
 	DeviceEnabled bool
@@ -130,7 +135,7 @@ func (s *session) resourceView(ctx context.Context, thread string) (*resourceVie
 	if err != nil {
 		return nil, err
 	}
-	v := &resourceView{resourceBook: b, Selected: map[string]string{}, DeviceEnabled: githubClientID() != ""}
+	v := &resourceView{resourceBook: b, thread: thread, Selected: map[string]string{}, AutoReads: map[string]string{}, Visible: map[string][]resourceHint{}, DeviceEnabled: githubClientID() != ""}
 	if v.Accounts, err = s.githubAccounts(ctx); err != nil {
 		return nil, err
 	}
@@ -158,9 +163,18 @@ func (s *session) resourceView(ctx context.Context, thread string) (*resourceVie
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	for id := range v.Selected {
-		if b.lookup(id) == nil {
+	for id, saved := range v.Selected {
+		x := b.lookup(id)
+		selection, ownerVersion, _ := strings.Cut(saved, "@")
+		mode, grant, _ := strings.Cut(selection, ":")
+		if x == nil || x.OwnerVersion != ownerVersion || (mode != "thread" && mode != "pin") || x.OwnerThread != "" && x.OwnerThread != thread {
 			delete(v.Selected, id)
+			continue
+		}
+		v.Selected[id] = mode
+		agent, version, ok := strings.Cut(grant, ":")
+		if _, known := chatHarnesses[agent]; ok && known && version == x.GrantVersion && (x.Agent == "" || x.Agent == agent) {
+			v.AutoReads[id] = agent
 		}
 	}
 	for i := range b.Items {
@@ -168,15 +182,21 @@ func (s *session) resourceView(ctx context.Context, thread string) (*resourceVie
 		if r.Folder != "" {
 			r.Health = "Local"
 		} else if r.Account == "" {
-			r.Health = "Public · not verified"
+			r.Health = "Anonymous"
 		} else {
 			r.Health = "Reconnect account"
 			for _, a := range v.Accounts {
 				if a.ID == r.Account {
 					r.Health = "@" + a.Login
+					if a.cli() {
+						r.Health += " · GitHub CLI"
+					}
 				}
 			}
 		}
+	}
+	for agent := range chatHarnesses {
+		v.Visible[agent] = v.hints(agent)
 	}
 	v.Epoch = s.resourceEpoch(thread, b.Version, generation)
 	return v, nil
@@ -222,7 +242,19 @@ func (s *session) saveSelection(ctx context.Context, thread string, v *resourceV
 		return err
 	}
 	defer db.Close()
-	raw, _ := json.Marshal(v.Selected)
+	// Preserve the original string map on disk. Extra fields bind optional
+	// automatic reads to one harness and this revision of the resource.
+	saved := map[string]string{}
+	for id, mode := range v.Selected {
+		if agent := v.AutoReads[id]; agent != "" {
+			mode += ":" + agent + ":" + v.lookup(id).GrantVersion
+		}
+		if version := v.lookup(id).OwnerVersion; version != "" {
+			mode += "@" + version
+		}
+		saved[id] = mode
+	}
+	raw, _ := json.Marshal(saved)
 	generation := rand.Text()
 	_, err = db.ExecContext(ctx, `INSERT OR REPLACE INTO resource_selection VALUES(?,?,?)`, thread, generation, string(raw))
 	if err == nil {
@@ -257,7 +289,23 @@ func (s *session) resourceAction(ctx context.Context, r request) (any, error) {
 	}
 	b := v.resourceBook
 	item := b.lookup(r.Resource.ID)
+	// A running tree belongs to exactly one task, even across windows.
+	if item != nil && (r.Action == "resourceRemove" || r.Action == "resourceEdit" || r.Action == "resourceTransfer") {
+		for _, x := range b.Items {
+			if x.Kind == "worktree" && (x.ID == item.ID || x.Parent == item.ID) {
+				lease, e := s.lockTree(x)
+				if e != nil {
+					return nil, e
+				}
+				defer lease.Close()
+			}
+		}
+	}
 	switch r.Action {
+	case "resourceGHCheck":
+		return s.checkGH(ctx, r, v)
+	case "resourceGHApply":
+		return s.applyGH(ctx, r, v)
 	case "resourcePolicy":
 		if !slices.Contains([]string{"fixed", "review", "auto"}, r.Mode) {
 			return nil, errResources
@@ -265,16 +313,9 @@ func (s *session) resourceAction(ctx context.Context, r request) (any, error) {
 		b.Policy = r.Mode
 	case "resourceAdd":
 		if r.Token != "" {
-			if r.Token != s.folderToken || s.pickedFolder == "" {
-				return nil, errResources
-			}
-			path, e := filepath.EvalSymlinks(s.pickedFolder)
-			if e != nil || !filepath.IsAbs(path) || path == "/" {
-				return nil, errors.New("Choose a specific trusted project folder.")
-			}
-			f, e := os.Stat(path)
-			if e != nil || !f.IsDir() {
-				return nil, errResources
+			path, err := s.pickedResourceFolder(r.Token)
+			if err != nil {
+				return nil, err
 			}
 			for _, old := range b.Items {
 				if old.Folder == path {
@@ -282,7 +323,6 @@ func (s *session) resourceAction(ctx context.Context, r request) (any, error) {
 				}
 			}
 			b.Items = append(b.Items, folderResource(path))
-			s.folderToken, s.pickedFolder = "", ""
 		} else {
 			if len(r.Repositories) == 0 || len(r.Repositories) > 100 || !v.hasAccount(r.Resource.Account) {
 				return nil, errResources
@@ -298,8 +338,21 @@ func (s *session) resourceAction(ctx context.Context, r request) (any, error) {
 				b.Items = append(b.Items, resource{ID: rand.Text(), Name: name, Kind: "github", Permission: "read", Account: r.Resource.Account})
 			}
 		}
+	case "resourceAutoReads":
+		if item == nil || v.Selected[item.ID] == "" || item.Kind == "worktree" && item.OwnerThread != r.Thread {
+			return nil, errResources
+		}
+		if r.Enabled {
+			if _, ok := chatHarnesses[r.Client]; !ok || !v.allowed(resourceOp{ID: item.ID, Tool: "resource_status"}, r.Client) {
+				return nil, errResources
+			}
+			v.AutoReads[item.ID] = r.Client
+		} else {
+			delete(v.AutoReads, item.ID)
+		}
+		return nil, s.saveSelection(ctx, r.Thread, v)
 	case "resourceSelect":
-		if item == nil || !slices.Contains([]string{"", "thread", "pin"}, r.Mode) {
+		if item == nil || item.OwnerThread != "" && item.OwnerThread != r.Thread || !slices.Contains([]string{"", "thread", "pin"}, r.Mode) {
 			return nil, errResources
 		}
 		if r.Mode == "" {
@@ -320,12 +373,57 @@ func (s *session) resourceAction(ctx context.Context, r request) (any, error) {
 			if !v.hasAccount(x.Account) {
 				return nil, errResources
 			}
+			if item.Account != x.Account || item.Branch != x.Branch {
+				item.GrantVersion = rand.Text()
+			}
 			item.Branch, item.Account = x.Branch, x.Account
 		}
+		item.NewThreads = x.NewThreads && item.Kind != "worktree"
+		defaults := 0
+		for _, a := range b.Items {
+			if a.NewThreads {
+				defaults++
+			}
+		}
+		if defaults > 16 {
+			return nil, errors.New("Choose up to 16 defaults for new threads.")
+		}
 		item.Role, item.Permission, item.Pinned, item.Discoverable = x.Role, x.Permission, x.Pinned, x.Discoverable
+	case "resourceMap", "resourceClone", "resourceUnmap":
+		if item == nil || item.Kind != "github" {
+			return nil, errResources
+		}
+		if r.Action == "resourceUnmap" {
+			item.CheckoutID = ""
+			break
+		}
+		if item.CheckoutID != "" {
+			return nil, errors.New("Unlink the current checkout first.")
+		}
+		if err := s.mapCheckout(ctx, &b, item, r); err != nil {
+			return nil, err
+		}
+	case "resourceTransfer":
+		if _, ok := chatHarnesses[r.Client]; !ok || item == nil || item.Kind != "worktree" {
+			return nil, errResources
+		}
+		if err := s.checkTree(ctx, *item); err != nil {
+			return nil, err
+		}
+		// A round trip to another thread must not restore an old selection.
+		if item.OwnerThread != r.Thread {
+			item.OwnerVersion = rand.Text()
+		}
+		item.Agent, item.OwnerThread, item.GrantVersion = r.Client, r.Thread, rand.Text()
+		item.Discoverable = false
 	case "resourceRemove":
 		if item == nil {
 			return nil, errResources
+		}
+		for i := range b.Items {
+			if b.Items[i].CheckoutID == item.ID {
+				b.Items[i].CheckoutID = ""
+			}
 		}
 		b.Items = slices.DeleteFunc(b.Items, func(x resource) bool { return x.ID == r.Resource.ID || x.Parent == r.Resource.ID })
 	case "resourceInspect":
@@ -337,7 +435,18 @@ func (s *session) resourceAction(ctx context.Context, r request) (any, error) {
 		if item == nil || len(b.Items) >= 100 {
 			return nil, errResources
 		}
-		child, e := s.checkout(ctx, *item, r)
+		source := *item
+		if item.CheckoutID != "" {
+			local := b.lookup(item.CheckoutID)
+			if local == nil || local.Kind != "git" {
+				return nil, errResources
+			}
+			if err := verifyOrigin(ctx, *local, item.Name); err != nil {
+				return nil, err
+			}
+			source.Folder = local.Folder
+		}
+		child, e := s.checkout(ctx, source, r)
 		if e != nil {
 			return nil, e
 		}
@@ -348,4 +457,40 @@ func (s *session) resourceAction(ctx context.Context, r request) (any, error) {
 		return nil, errResources
 	}
 	return nil, s.saveBook(ctx, b)
+}
+
+// Defaults apply only to a newly created Desktop thread, never to transferred
+// conversations, previously opened threads or agent-created topics.
+func (s *session) seedResources(ctx context.Context, thread string) error {
+	lock, err := s.chatLock(thread)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	v, err := s.resourceView(ctx, thread)
+	if err != nil {
+		return err
+	}
+	if len(v.Selected) > 0 {
+		return nil
+	}
+	for _, x := range v.Items {
+		if x.NewThreads && x.Kind != "worktree" && v.hasAccount(x.Account) {
+			v.Selected[x.ID] = "thread"
+		}
+	}
+	if len(v.Selected) == 0 {
+		return nil
+	}
+	if err = prepareChat(ctx, s.project.Space); err != nil {
+		return err
+	}
+	db, err := localdb.Open(s.project.Space, chatFile, false)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	raw, _ := json.Marshal(v.Selected)
+	_, err = db.ExecContext(ctx, `INSERT OR IGNORE INTO resource_selection SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM turns WHERE thread=?)`, thread, rand.Text(), string(raw), thread)
+	return err
 }

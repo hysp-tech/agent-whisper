@@ -38,7 +38,7 @@
     <h2 class="row">Review queue <span id="count" class="badge"></span></h2>
     <div id="queue"></div>
   </div>
-  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local workspace <span class="end" id="appVersion">v0.46.0</span></footer>
+  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local workspace <span class="end" id="appVersion">v0.52.0</span></footer>
 </nav>
 <div id="threadMenu" role="menu" hidden></div>
 <main>
@@ -60,6 +60,7 @@
         <div id="chatSwitch" hidden><span id="chatSwitchText"></span> <button class="link" id="chatUndo">Undo</button></div>
         <div class="row" id="chatRevision" hidden><span id="revisionTarget"></span><button class="link end" id="clearRevision">Remove</button></div>
         <div id="repoChips" class="row" hidden></div>
+        <div id="worktreeRoute" class="row" hidden><select id="taskTree" aria-label="Working directory for this reply"></select><small id="treeNotice"></small></div>
         <textarea id="chatInput" rows="2" aria-label="Message Mira" placeholder="Message Mira…" spellcheck="false" autocorrect="off" autocapitalize="off"></textarea>
         <div class="row" id="chatActions">
           <div class="row" id="chatRoutes" role="group" aria-label="Harness for the next reply">
@@ -141,6 +142,24 @@
   <header class="row"><h1 id="resourceTitle">Resources</h1><button id="resourceMode" class="link end">Manage resources</button></header>
   <div class="scroll" id="resourceBody"></div>
   <footer class="row"><small id="resourceStatus" role="status"></small><button id="resourceClose" class="end primary">Done</button></footer>
+</dialog>
+<dialog id="ghAccess" aria-labelledby="ghHeading">
+  <header class="row"><h1 id="ghHeading">GitHub access</h1><button class="link end" id="ghClose">Close</button></header>
+  <div class="scroll" id="ghBody"></div>
+  <footer class="row"><small class="repoError" role="status" id="ghStatus"></small><div class="row end" id="ghActions"></div></footer>
+</dialog>
+<dialog id="githubDialog" aria-labelledby="githubTitle">
+  <header class="row"><h1 id="githubTitle">Connect GitHub account</h1><button id="githubClose" class="link end">Cancel</button></header>
+  <div class="scroll">
+    <p>Public repositories can be read without signing in. Connect for private repositories, code search or reviewed writes.</p>
+    <div id="githubDevice"></div>
+    <label for="githubToken">Fine-grained personal access token</label>
+    <small>Choose only the repositories and permissions you need on GitHub. Paste the token here, never in chat. Do not enter your password.</small>
+    <button id="githubCreateToken" class="link">Create a token on GitHub ↗</button>
+    <input id="githubToken" type="password" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="github_pat_…">
+    <small>Stored in macOS Keychain. Accounts are available across workspaces. Each repository keeps its own account setting.</small>
+  </div>
+  <footer class="row"><small id="githubError" role="alert"></small><button id="githubConnect" class="end primary" disabled>Connect account</button></footer>
 </dialog>
 <dialog id="repoReview" aria-labelledby="repoTitle">
   <header class="row"><h1 id="repoTitle">Review resource request</h1></header>
@@ -225,7 +244,7 @@
   <div class="scroll">
     <p id="toolsThread"></p>
     <div id="toolModes" role="group" aria-label="Tool preset">
-      <button id="toolsChat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-6 3v-4a3 3 0 0 1-1-2V7a3 3 0 0 1 3-3Z"/><path d="M8 9h8M8 13h5"/></svg>Chat<small>No tools</small></button>
+      <button id="toolsChat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-6 3v-4a3 3 0 0 1-1-2V7a3 3 0 0 1 3-3Z"/><path d="M8 9h8M8 13h5"/></svg>Chat<small>No CLI tools</small></button>
       <button id="toolsResearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 5 5M3 10h14"/><ellipse cx="10" cy="10" rx="3.3" ry="7.5"/></svg>Research<small>Live web</small></button>
       <button id="toolsCustom"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>Custom<small>Choose tools</small></button>
     </div>

@@ -6,7 +6,7 @@ package desktop
 #cgo LDFLAGS: -framework Security
 #include <stdlib.h>
 int envPut(const char *, const char *);
-char *envGet(const char *);
+char *envGet(const char *, int *);
 int envRemove(const char *);
 */
 import "C"
@@ -27,7 +27,11 @@ func (keychainVault) put(account, value string) error {
 func (keychainVault) get(account string) (string, error) {
 	a := C.CString(account)
 	defer C.free(unsafe.Pointer(a))
-	v := C.envGet(a)
+	var status C.int
+	v := C.envGet(a, &status)
+	if status != 0 {
+		return "", keychainStatus(status)
+	}
 	if v == nil {
 		return "", errKeychain
 	}

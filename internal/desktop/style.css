@@ -757,3 +757,32 @@ body:not(.chatting) :is(#studio,#studioDivider) { display:none }
 #repoActions { flex-wrap:wrap; justify-content:flex-end }
 #repoBody pre { max-height:none; white-space:pre-wrap; overflow-wrap:anywhere; margin:10px 0 }
 #resourceStatus { color:#a03d31 }
+.githubAccounts { margin-top:12px; padding:10px 14px; background:var(--paper); border-radius:10px }
+.githubField select { flex:1; min-width:0 }
+.githubField button { flex:none }
+#githubToken { display:block; width:100%; margin:8px 0 }
+#githubDevice:not(:empty) { margin-top:12px }
+#githubDevice code { display:inline-block; margin:8px 12px 8px 0; font-size:16px }
+#githubCreateToken { padding:8px 0 }
+.githubFeedback,.repoOK { color:#137258 }
+#githubError,.repoError { color:#a03d31 }
+.resourceHealth { margin-top:10px }
+.resourceHealth pre { overflow-wrap:anywhere; font-size:12px }
+#repoChips small { font-weight:600; color:var(--violet) }
+#repoChips .automatic { color:var(--violet); background:var(--tint) }
+#worktreeRoute { margin:0 0 8px; flex-wrap:wrap }
+#worktreeRoute select { max-width:100%; font-size:12px }
+#worktreeRoute small { flex:1; min-width:160px }
+#resourceBody .resourceInfo { overflow-wrap:anywhere }
+#resourceBody .resourceRow > .row { flex-wrap:wrap }
+#resourceBody .resourceRow h3 { margin:12px 0 4px; font-size:13px }
+#ghAccess { width:min(600px,94vw) }
+#ghBody small,#ghBody strong { display:block; margin:7px 0; overflow-wrap:anywhere }
+#ghBody > .row { margin:14px 0; flex-wrap:wrap }
+#ghBody input:not([type=checkbox]) { min-width:165px; flex:1 }
+#ghBody label { font-weight:500; letter-spacing:normal; text-transform:none; margin-top:12px }
+.ghReport { background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:8px 16px; margin:12px 0 }
+.ghReport pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0 }
+.ghList { max-height:280px; overflow:auto }
+.ghList button { display:block; text-align:left; padding:7px 0; overflow-wrap:anywhere }
+#ghActions { flex-shrink:0 }

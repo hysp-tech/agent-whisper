@@ -194,6 +194,57 @@ func githubReply(raw string) *http.Response {
 	return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(raw))}
 }
 
+func TestGitHubAnonymousCheck(t *testing.T) {
+	s, _ := workspaceFixture(t)
+	v := repoChange(t, s, request{Action: "resourceAdd", Repositories: []string{"Team/web"}})
+	x := v.Items[1]
+	if x.Health != "Anonymous" {
+		t.Fatal(x.Health)
+	}
+	name := "Team/Web"
+	s.githubTransport = oauthTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method != "GET" || r.URL.String() != "https://api.github.com/repos/team/web" || r.Header.Get("Authorization") != "" {
+			t.Fatal("unexpected metadata request")
+		}
+		return githubReply(`{"full_name":"` + name + `","default_branch":"main"}`), nil
+	})
+	r := request{Scope: s.spaceID(), Thread: "main", Action: "resourceInspect", ResourceEpoch: v.Epoch, Resource: resource{ID: x.ID}}
+	if out := workspaceCall(t, s, r).(string); !strings.Contains(out, "Team/Web") {
+		t.Fatal(out)
+	}
+	name = "other/web"
+	if _, err := s.handle(t.Context(), r); err == nil {
+		t.Fatal("verified a different repository")
+	}
+	if after := repoState(t, s); after.Epoch != v.Epoch || len(after.Selected) != 0 {
+		t.Fatal("checking a repository changed thread access")
+	}
+}
+
+func TestGitHubMetadataNotFound(t *testing.T) {
+	s, _ := workspaceFixture(t)
+	s.envVault = fakeVault{}
+	s.githubTransport = oauthTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/user" {
+			return githubReply(`{"login":"test"}`), nil
+		}
+		resp := githubReply(`{"message":"not found"}`)
+		resp.StatusCode = http.StatusNotFound
+		return resp, nil
+	})
+	a := workspaceCall(t, s, request{Thread: "main", Action: "githubConnect", Token: "test-only-credential"}).(githubAccount)
+	for _, tc := range []struct{ account, tool, hint string }{
+		{"", "github_repository", "anonymous check"},
+		{a.ID, "github_repository", "saved account"},
+		{"", "github_read_file", "branch"},
+	} {
+		_, err := s.githubOperation(t.Context(), resource{Name: "team/web", Account: tc.account}, resourceOp{Tool: tc.tool, Path: "README.md"})
+		if err == nil || !strings.Contains(err.Error(), "HTTP 404") || !strings.Contains(err.Error(), tc.hint) {
+			t.Fatalf("%s: expected %q in %v", tc.tool, tc.hint, err)
+		}
+	}
+}
+
 func TestGitHubReviewedOperations(t *testing.T) {
 	s, _ := workspaceFixture(t)
 	s.envVault = fakeVault{}

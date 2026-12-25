@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/hysp-tech/ghostplex/internal/project"
@@ -22,7 +23,11 @@ func safeResourcePath(path string) bool {
 		return false
 	}
 	for _, part := range strings.Split(strings.ToLower(path), "/") {
-		if strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".key") || strings.HasSuffix(part, ".pem") || strings.HasSuffix(part, ".sqlite") || part == "credentials" || part == "id_rsa" || part == "id_ed25519" {
+		if strings.HasPrefix(part, ".") || part == "credentials" || part == "id_rsa" || part == "id_ed25519" || part == "id_ecdsa" || part == "id_dsa" || strings.HasPrefix(part, "credentials.") {
+			return false
+		}
+		switch filepath.Ext(part) {
+		case ".key", ".pem", ".p12", ".pfx", ".jks", ".sqlite", ".sqlite3", ".env":
 			return false
 		}
 	}
@@ -60,12 +65,30 @@ func localResourceFile(x resource, path string) (string, error) {
 
 // Use only trusted checkouts. Disable global config, helpers and interactive
 // prompts. A network invocation has a literal https://github.com URL and
-// receives only that account's authorization header, never a token in argv.
+// uses a scoped header or the signed-in gh helper, never a token in argv.
 func gitCommand(ctx context.Context, dir, token string, args ...string) (string, error) {
+	return gitWithAuth(ctx, dir, token, "", args...)
+}
+
+func gitWithAuth(ctx context.Context, dir, token, gh string, args ...string) (string, error) {
 	options := []string{"--no-pager", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "credential.helper=", "-c", "http.followRedirects=false", "-c", "submodule.recurse=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always"}
+	var ghHome string
+	if gh != "" {
+		var err error
+		ghHome, err = os.UserHomeDir()
+		if err != nil {
+			return "", errGHLogin
+		}
+		// Only the fixed gh helper gets the real HOME. Keep Git isolated from
+		// user config and .netrc, and never interpolate a home path into shell code.
+		options = append(options, "-c", `credential.https://github.com.helper=!HOME="$GHOSTPLEX_GH_HOME" `+gh+` auth git-credential`)
+	}
 	cmd := exec.CommandContext(ctx, "/usr/bin/git", append(options, args...)...)
 	cmd.Dir = dir
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/var/empty", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1", "GIT_CEILING_DIRECTORIES=" + filepath.Dir(dir), "LC_ALL=C"}
+	if ghHome != "" {
+		cmd.Env = append(cmd.Env, "GHOSTPLEX_GH_HOME="+ghHome, "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
+	}
 	if token != "" {
 		cmd.Env = append(cmd.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token)))
 	}
@@ -85,17 +108,25 @@ func checkGit(ctx context.Context, x resource) error {
 	if err != nil || (!info.IsDir() && !info.Mode().IsRegular()) {
 		return errors.New("Not a Git checkout.")
 	}
-	keys, err := gitCommand(ctx, x.Folder, "", "config", "--local", "--no-includes", "--name-only", "--list")
+	keys, err := gitCommand(ctx, x.Folder, "", "config", "--no-includes", "--show-scope", "--name-only", "--list")
 	if err != nil {
 		return err
 	}
-	for _, key := range strings.Fields(strings.ToLower(keys)) {
+	// Include per-worktree configuration as well as the shared config.
+	for _, line := range strings.Split(strings.TrimSpace(strings.ToLower(keys)), "\n") {
+		scope, key, ok := strings.Cut(line, "\t")
+		if !ok {
+			return errResources
+		}
+		if scope == "command" {
+			continue
+		}
 		switch key {
-		case "core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates", "core.ignorecase", "core.precomposeunicode", "core.autocrlf", "user.name", "user.email", "remote.origin.tagopt":
+		case "extensions.worktreeconfig", "core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates", "core.ignorecase", "core.precomposeunicode", "core.autocrlf", "user.name", "user.email", "remote.origin.tagopt":
 			continue
 		}
 		if strings.HasPrefix(key, "remote.") && (strings.HasSuffix(key, ".url") || strings.HasSuffix(key, ".fetch")) ||
-			strings.HasPrefix(key, "branch.") && (strings.HasSuffix(key, ".remote") || strings.HasSuffix(key, ".merge")) {
+			strings.HasPrefix(key, "branch.") && (strings.HasSuffix(key, ".remote") || strings.HasSuffix(key, ".merge") || strings.HasSuffix(key, ".vscode-merge-base")) {
 			continue
 		}
 		return errors.New("This checkout uses custom Git configuration. Use a clean clone for managed Git operations.")
@@ -140,8 +171,8 @@ func (s *session) checkout(ctx context.Context, x resource, r request) (resource
 	}
 	folder := filepath.Join(dir, id)
 	source := x
-	if x.Kind == "github" {
-		token, err := s.githubToken(ctx, x.Account)
+	if x.Kind == "github" && source.Folder == "" {
+		access, err := s.githubAccess(ctx, x.Account)
 		if err != nil {
 			return empty, err
 		}
@@ -151,7 +182,7 @@ func (s *session) checkout(ctx context.Context, x resource, r request) (resource
 			args = append(args, "--branch", x.Branch)
 		}
 		args = append(args, "--", "https://github.com/"+x.Name+".git", source.Folder)
-		if _, err = gitCommand(ctx, dir, token, args...); err != nil {
+		if _, err = access.git(ctx, dir, args...); err != nil {
 			return empty, err
 		}
 	}
@@ -165,7 +196,7 @@ func (s *session) checkout(ctx context.Context, x resource, r request) (resource
 	if _, err = gitCommand(ctx, source.Folder, "", "worktree", "add", "-b", branch, "--", folder, start); err != nil {
 		return empty, err
 	}
-	return resource{ID: id, Name: x.Name + " · " + r.Resource.Task, Kind: "worktree", Agent: r.Resource.Agent, Task: r.Resource.Task, Parent: x.ID, Folder: folder, Branch: branch, Start: start, Permission: "read"}, nil
+	return resource{ID: id, Name: x.Name + " · " + r.Resource.Task, Kind: "worktree", OwnerThread: r.Thread, Agent: r.Resource.Agent, Task: r.Resource.Task, Parent: x.ID, Folder: folder, Branch: branch, Start: start, Permission: "read"}, nil
 }
 
 func gitPreview(ctx context.Context, x resource, p resourceOp) (string, error) {
@@ -269,18 +300,24 @@ func (s *session) gitOperation(ctx context.Context, x resource, parent *resource
 		if parent.Kind != "github" || parent.Account == "" {
 			return "", errResources
 		}
-		token, err := s.githubToken(ctx, parent.Account)
+		access, err := s.githubAccess(ctx, parent.Account)
 		if err != nil {
 			return "", err
 		}
 		var repo githubRow
-		if err = s.githubJSON(ctx, token, "/repos/"+parent.Name, nil, &repo); err != nil {
+		if err = access.api(ctx, "/repos/"+parent.Name, nil, &repo); err != nil {
 			return "", err
 		}
 		if repo.Default == "" || repo.Default == x.Branch {
 			return "", errors.New("Cannot push to the default branch.")
 		}
-		if _, err = gitCommand(ctx, x.Folder, token, "push", "--no-follow-tags", "--recurse-submodules=no", "--", "https://github.com/"+parent.Name+".git", lines[0]+":refs/heads/"+x.Branch); err != nil {
+		// A linked checkout may contain private, unpushed commits before the
+		// reviewed task diff. Only publish if its base is already on GitHub.
+		refs, err := access.git(ctx, x.Folder, "ls-remote", "--heads", "--", "https://github.com/"+parent.Name+".git")
+		if err != nil || !publishedBase(ctx, x, refs) {
+			return "", errors.New("Could not verify that the task base is on a GitHub branch. Check the local history and fetch remote branches before pushing.")
+		}
+		if _, err = access.git(ctx, x.Folder, "push", "--no-follow-tags", "--recurse-submodules=no", "--", "https://github.com/"+parent.Name+".git", lines[0]+":refs/heads/"+x.Branch); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("Pushed %s to %s · %s", lines[0], parent.Name, x.Branch), nil
@@ -387,4 +424,52 @@ func (s *session) inspectResource(ctx context.Context, x resource) (string, erro
 		return "", err
 	}
 	return status + "\nChanges since assignment:\n" + diff, nil
+}
+
+// Enumerate just one directory. Do not follow symlinks or expose names the
+// file reader cannot open. Bound both directory work and provider output.
+func localList(x resource, path string) (string, error) {
+	if path != "" && !safeResourcePath(path) {
+		return "", errResources
+	}
+	root, err := os.OpenRoot(x.Folder)
+	if err != nil {
+		return "", errResources
+	}
+	defer root.Close()
+	dir := "."
+	if path != "" {
+		for _, part := range strings.Split(path, "/") {
+			dir = filepath.Join(dir, part)
+			info, err := root.Lstat(dir)
+			if err != nil || !info.IsDir() {
+				return "", errResources
+			}
+		}
+	}
+	f, err := root.Open(dir)
+	if err != nil {
+		return "", errResources
+	}
+	defer f.Close()
+	entries, err := f.ReadDir(501)
+	if err != nil && err != io.EOF {
+		return "", errResources
+	}
+	var names []string
+	for _, entry := range entries[:min(500, len(entries))] {
+		name := entry.Name()
+		if !safeResourcePath(filepath.Join(dir, name)) || !(entry.IsDir() || entry.Type().IsRegular()) {
+			continue
+		}
+		if entry.IsDir() {
+			name += "/"
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	if len(entries) > 500 {
+		names = append(names, "[Listing truncated]")
+	}
+	return textResult([]byte(strings.Join(names, "\n")))
 }
