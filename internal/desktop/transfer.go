@@ -126,7 +126,7 @@ func (s *session) transferChat(ctx context.Context, r request) error {
 		return err
 	}
 	var exists bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM dest.turns WHERE thread=?1 UNION ALL SELECT 1 FROM dest.chat_tools WHERE thread=?1)`, r.NewThread).Scan(&exists); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM dest.turns WHERE thread=?1 UNION ALL SELECT 1 FROM dest.chat_tools WHERE thread=?1 UNION ALL SELECT 1 FROM dest.resource_selection WHERE thread=?1)`, r.NewThread).Scan(&exists); err != nil {
 		return err
 	}
 	if exists {
@@ -166,6 +166,8 @@ func (s *session) transferChat(ctx context.Context, r request) error {
 	}
 	if move {
 		if err = exec(`UPDATE src.chat_ids SET floor=max(floor,(SELECT max(old) FROM mapping));
+ DELETE FROM src.resource_calls WHERE turn_id IN (SELECT old FROM mapping);
+ DELETE FROM src.resource_selection WHERE thread=(SELECT thread FROM src.turns WHERE id=(SELECT max(old) FROM mapping));
  DELETE FROM src.chat_mcp WHERE turn_id IN (SELECT old FROM mapping);
  DELETE FROM src.chat_activity WHERE turn_id IN (SELECT old FROM mapping);
  DELETE FROM src.chat_search WHERE turn_id IN (SELECT old FROM mapping);

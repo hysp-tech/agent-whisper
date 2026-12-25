@@ -7,7 +7,7 @@
 <title>GhostPlex</title>
 <style>__CSS__</style>
 </head>
-<body>
+<body class="chatting">
 <template id="icon-muse"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M2.5 15Q10 2 9 10L7 22Q6 27 9 22L15 10Q18 5 17 12L16 21Q15 26 18 22L23 14Q26 9 25 16L24 22Q23 28 29.5 18"/></svg></template>
 <template id="icon-claude"><svg viewBox="0 0 32 32" fill="currentColor"><path d="m14 1 2.8.3.2 11L22 3l2.5 1.2-4.6 9.2 9.5-5.2 1.2 2.4-10.1 5.1 10.8.8-.3 2.8-10.9-1.1 8.6 6.5-1.8 2.1-8.3-6.9 3.1 10.2-2.7.8-2.8-10.6-2.9 10.5-2.6-.7 3-10.2-8.5 7-1.8-2.1 8.9-6.9-11.2.9L1 16l11.1-.4L2 10.4 3.3 8l9.6 5.4L7.2 4l2.5-1.4 5.1 9.6Z"/></svg></template>
 <template id="icon-codex"><svg viewBox="0 0 32 32"><path fill="currentColor" d="M10 27a9 9 0 0 1-3-17.5A10.7 10.7 0 0 1 27 12a8 8 0 0 1-4 15Z"/><path d="m10 13 4 4-4 4m7 0h5" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></template>
@@ -38,11 +38,11 @@
     <h2 class="row">Review queue <span id="count" class="badge"></span></h2>
     <div id="queue"></div>
   </div>
-  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local workspace <span class="end" id="appVersion">v0.41.0</span></footer>
+  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local workspace <span class="end" id="appVersion">v0.46.0</span></footer>
 </nav>
 <div id="threadMenu" role="menu" hidden></div>
 <main>
-  <header class="row"><h1 id="title">Shared context</h1><span id="head" class="rev"></span><span id="sync" class="end" role="status">Loading…</span><button id="markAll" hidden></button><button id="newFlow" class="primary" hidden>＋ New workflow</button><button id="toggleChat" hidden>Private chat</button><button id="assign" class="primary" disabled>＋ Assign work</button></header>
+  <header class="row"><h1 id="title">Private chat</h1><span id="head" class="rev"></span><span id="sync" class="end" role="status">Loading…</span><button id="markAll" hidden></button><button id="newFlow" class="primary" hidden>＋ New workflow</button><button id="toggleChat" hidden>Shared context</button><button id="assign" class="primary" hidden disabled>＋ Assign work</button></header>
   <div id="error" role="alert" hidden></div>
   <div id="filters" class="row" role="group" aria-label="Inbox filters" hidden></div>
   <div id="workspace">
@@ -59,6 +59,7 @@
       <div id="chatBox">
         <div id="chatSwitch" hidden><span id="chatSwitchText"></span> <button class="link" id="chatUndo">Undo</button></div>
         <div class="row" id="chatRevision" hidden><span id="revisionTarget"></span><button class="link end" id="clearRevision">Remove</button></div>
+        <div id="repoChips" class="row" hidden></div>
         <textarea id="chatInput" rows="2" aria-label="Message Mira" placeholder="Message Mira…" spellcheck="false" autocorrect="off" autocapitalize="off"></textarea>
         <div class="row" id="chatActions">
           <div class="row" id="chatRoutes" role="group" aria-label="Harness for the next reply">
@@ -68,6 +69,7 @@
           </div>
           <input id="chatModel" aria-label="Optional CLI model ID" placeholder="CLI default" maxlength="120" spellcheck="false" autocomplete="off" title="Model ID or alias supported by this CLI. Leave blank for its default.">
           <button class="row" id="chatTools" aria-haspopup="dialog"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.6" ry="8"/><path d="M2 10h16"/></svg><span>Tools</span><svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m1 1 4 4 4-4"/></svg></button>
+          <button id="chatRepos" aria-haspopup="dialog" title="Select repositories and folders for this thread">Repos 0</button>
           <button id="chatMCP" aria-haspopup="dialog" title="Choose MCP tools for this thread">MCP 0</button>
           <button class="end primary" id="chatSend">Send ↑</button><button class="end danger" id="chatStop" hidden>Stop</button>
         </div>
@@ -135,6 +137,15 @@
 </aside>
 <template id="envLocal"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="3" width="17" height="14" rx="3"/><path d="m5 7 3 3-3 3m5 0h4"/></svg></template>
 <template id="envRemote"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10h16"/></svg></template>
+<dialog id="resourceDialog" aria-labelledby="resourceTitle">
+  <header class="row"><h1 id="resourceTitle">Resources</h1><button id="resourceMode" class="link end">Manage resources</button></header>
+  <div class="scroll" id="resourceBody"></div>
+  <footer class="row"><small id="resourceStatus" role="status"></small><button id="resourceClose" class="end primary">Done</button></footer>
+</dialog>
+<dialog id="repoReview" aria-labelledby="repoTitle">
+  <header class="row"><h1 id="repoTitle">Review resource request</h1></header>
+  <div class="scroll" id="repoBody"></div><footer class="row" id="repoActions"></footer>
+</dialog>
 <dialog id="spaceDialog" aria-labelledby="spaceTitle">
   <header class="row"><h1 id="spaceTitle">New workspace</h1></header>
   <div class="scroll">
@@ -145,6 +156,7 @@
     <input id="spaceDescription" maxlength="240" placeholder="What are you working on?">
     <div id="folderActions" class="row"><button id="pickFolder">Choose folder…</button><button id="clearFolder" class="link" hidden>Remove</button></div>
     <small id="spaceFolder"></small>
+    <button id="spaceResources" class="link" hidden>Manage resources & GitHub accounts…</button>
     <details id="spaceDefaults"><summary>Agent defaults & instructions</summary>
       <div class="pair">
         <div><label for="spaceHarness">New private chats</label><select id="spaceHarness"><option value="">First available CLI</option><option value="codex">Codex CLI</option><option value="claude">Claude Code</option><option value="cursor">Cursor CLI</option></select></div>
@@ -460,6 +472,7 @@
       <textarea id="brief" rows="6" required placeholder="What should the agent check?"></textarea>
     </div>
     <small id="reference" hidden></small><small id="size"></small>
+    <details id="assignmentResources" hidden></details>
     <p class="note">Saved locally as <strong>user</strong>. Publishing shares the brief with all readers. It won’t start an agent or authorize work. Local plaintext, no automatic expiry.</p>
     <p id="composeWarning" role="alert" hidden></p>
   </div>

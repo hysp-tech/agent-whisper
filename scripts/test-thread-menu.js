@@ -19,6 +19,8 @@ async function testThreadMenu(check) {
   const requests = [];
   call = async (action,args) => {
     requests.push({action,...args});
+    if (action === 'createThread') {v.Threads.push({...main,Name:args.Thread});return;}
+    if (action === 'snapshot' && args.Private) return {...v,Thread:args.Thread};
     if (action === 'snapshot' && args.Before === 5) return {...v,Thread:'plan',Conversation:null,
       Entries:[{rev:4,agent:'codex',kind:'message',text:'Published summary'}]};
     if (action === 'snapshot' && args.Thread==='plan') return {...v,Thread:'plan',Head:4,
@@ -72,6 +74,15 @@ async function testThreadMenu(check) {
   more('plan').click(); action('Open shared context').click(); await tick();
   check(state.Thread==='plan' && page==='thread' && $('error').hidden && $('title').textContent==='Launch plan · #plan' &&
     $('agents').textContent.includes('Codex'),'open shared with local name and agents');
+  await row('main').querySelector('button').onclick();
+  check(requests.at(-1).Private && state.Thread==='main' && !$('privateChat').hidden,'sidebar defaults to private from shared');
+  await row('plan').querySelector('button').onclick();
+  await $('toggleChat').onclick();
+  check(!requests.at(-1).Private && page==='thread' && $('privateChat').hidden,'explicit shared timeline');
+  $('addThread').click(); $('threadName').value='new-topic';
+  $('threadName').dispatchEvent(new Event('input',{bubbles:true}));
+  await $('saveThread').onclick();
+  check(requests.at(-1).Private && state.Thread==='new-topic' && !$('privateChat').hidden,'new thread defaults to private from shared');
   more('main').click(); action('Open private chat').click(); await tick();
   check(state.Thread==='main' && page==='chat' && $('chatInput').value==='Private draft','reopen private chat');
 }

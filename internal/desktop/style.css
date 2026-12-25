@@ -738,3 +738,22 @@ body:not(.chatting) :is(#studio,#studioDivider) { display:none }
 #chatWorkspace { flex-wrap:wrap; margin:0 4px 5px; font-size:12px; color:var(--muted) }
 #memoryChoice { margin:0; font-weight:500; cursor:pointer }
 #memoryChoice input { vertical-align:middle; accent-color:var(--violet) }
+
+/* Workspace resources and native tool reviews */
+#chatRepos { padding:7px 9px; font-size:12px; white-space:nowrap }
+#repoChips { flex-wrap:wrap; padding-bottom:8px; gap:5px; max-height:78px; overflow:auto }
+#repoChips button { max-width:100%; overflow:hidden; text-overflow:ellipsis; border:0 }
+#resourceBody summary,#repoBody summary,#assignmentResources summary { color:var(--violet); cursor:pointer; padding:10px 0; font-weight:600 }
+#resourceBody details { margin-top:10px; border-bottom:1px solid var(--line) }
+#resourceBody input:not([type=checkbox]),#resourceBody select,#resourceBody textarea { display:block; width:100%; margin:7px 0 }
+#resourceBody small,#repoBody small { display:block; margin:5px 0 }
+#resourceBody button { margin:5px 6px 6px 0 }
+#resourceBody .resourceRow { border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-top:8px }
+.resourceRow section { border-top:1px solid var(--line); margin-top:8px }
+.resourceInfo { min-width:0; flex:1 }
+#resourceBody .row,#assignmentResources label { margin:4px 0; text-transform:none; font-weight:400; letter-spacing:normal }
+.resourceChoices { max-height:200px; overflow:auto }
+#assignmentResources select { width:auto; margin-left:auto }
+#repoActions { flex-wrap:wrap; justify-content:flex-end }
+#repoBody pre { max-height:none; white-space:pre-wrap; overflow-wrap:anywhere; margin:10px 0 }
+#resourceStatus { color:#a03d31 }

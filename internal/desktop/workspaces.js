@@ -127,6 +127,8 @@ function initWorkspaces() {
     $('spaceRecipient').value = w?.Recipient || '';
     $('spaceInstructions').value = w?.Instructions || '';
     $('spaceMemory').value = [w?.Memory,excerpt].filter(Boolean).join('\n\n');
+    $('spaceResources').hidden = !active;
+    $('spaceResources').onclick = () => chat.repos(state,true);
     $('spaceNotes').open = !!excerpt;
     $('spaceDefaults').open = false;
     $('archiveSpaceRow').hidden = $('archiveSpaceHelp').hidden = create || (active && !w.Archived);

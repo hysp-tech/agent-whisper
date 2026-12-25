@@ -142,6 +142,11 @@ function initConversation() {
   });
   const profiles = initProfiles(), tools = initTools();
   $('chatTools').onclick = () => tools(current,draft);
+  function repos(v,manage=false) {
+    const d=drafts.get(draftKey(v.WorkspaceID,v.Thread));
+    return openResources(v,manage,epoch=>{if(d)d.resourceEpoch=epoch;});
+  }
+  $('chatRepos').onclick = () => repos(current);
   $('chatMCP').onclick = () => tools(current,draft,false,true);
   $('chatProfiles').onclick = () => profiles(current,draft.client);
   const profile = () => current.Conversation.Profiles?.[draft.client] || {};
@@ -230,7 +235,7 @@ function initConversation() {
     $('chatMode').textContent = c.DebugTurns ? 'Private · Debug on' : 'Private chat';
     const debugChanged = JSON.stringify(c.DebugTurns) !== JSON.stringify(current?.Conversation?.DebugTurns);
     const mcpEvent = t => t?.Activity?.find(e => e.Kind.startsWith('mcp-'))?.Kind;
-    const updated = changed || debugChanged || mcpEvent(last) !== mcpEvent(latest(current)) || c.PendingMCP !== current?.Conversation?.PendingMCP || last?.ID !== latest(current)?.ID || last?.State !== latest(current)?.State;
+    const updated = changed || c.PendingResource?.tool !== current?.Conversation?.PendingResource?.tool || last?.ResourceOutcome !== latest(current)?.ResourceOutcome || debugChanged || mcpEvent(last) !== mcpEvent(latest(current)) || c.PendingMCP !== current?.Conversation?.PendingMCP || last?.ID !== latest(current)?.ID || last?.State !== latest(current)?.State;
     const previous = current?.Conversation?.Turns || [];
     const newDefault = w?.Harness !== activeWorkspace(current)?.Harness;
     current = v;
@@ -246,7 +251,18 @@ function initConversation() {
     }
     if (newDefault && !last && !draft.text && !draft.pinEdited && !draft.manual) draft.client = w?.Harness || Object.keys(routes).find(name => c.Paths[name]) || 'codex';
     // Never silently expand access for an unsent message during a poll.
-    if (!draft.text && !draft.revision && !draft.pinEdited) draft.tools = c.Tools || chatOnly;
+    if (!draft.text && !draft.revision && !draft.pinEdited) {
+      draft.tools = c.Tools || chatOnly;
+      draft.resourceEpoch = c.Resources?.Epoch || '';
+    }
+    const active = (c.Resources?.Items || []).filter(x=>c.Resources.Selected[x.ID]);
+    $('chatRepos').hidden = !c.Resources;
+    $('chatRepos').textContent = `Repos ${active.length}`;
+    $('repoChips').hidden = !active.length;
+    $('repoChips').replaceChildren(...active.map(x=>{
+      const chip=button((c.Resources.Selected[x.ID]==='pin'?'★ ':'')+x.Name,()=>$('chatRepos').click(),'badge');
+      chip.title=[x.Agent,x.Branch,accessNames[x.Permission]].filter(Boolean).join(' · ');return chip;
+    }));
     syncModel();
     if (!draft.pinEdited) draft.pin = c.Pin;
     if (updated) {
@@ -324,7 +340,18 @@ function initConversation() {
         body.append(badge);
       }
       if (t.Activity?.length) body.append(toolTimeline(t));
-      if (t.ID === latest(current)?.ID && current.Conversation.PendingMCP) {
+      if (t.ID === latest(current)?.ID && current.Conversation.PendingResource) {
+        const p=current.Conversation.PendingResource, card=el('div','row mcpRequest');
+        const repo=current.Conversation.Resources.Items.find(x=>x.ID===p.id);
+        card.append(el('span','',resourceActions[p.tool] || p.tool),el('strong','',repo?.Name),button('Review…',()=>reviewResource(current,t,addResult,epoch=>{
+          if(draft.resourceEpoch===current.Conversation.Resources.Epoch)draft.resourceEpoch=epoch;
+        }),'end primary'));
+        body.append(card,el('small','',p.reason));
+      } else if (t.ResourceOutcome) {
+        const details=el('details','mcpHistory');
+        details.append(el('summary','',t.ResourceOutcome),el('pre','',t.Answer));
+        body.append(details);
+      } else if (t.ID === latest(current)?.ID && current.Conversation.PendingMCP) {
         const card = el('div','row mcpRequest');
         card.append(el('span','','Mira requests'),el('code','',current.Conversation.PendingMCP),
           button('Review call…',() => reviewMCP(current,t),'end primary'));
@@ -429,6 +456,7 @@ function initConversation() {
     }
     const toolsButton = $('chatTools');
     $('chatPreview').disabled = running || sending || unsupported || missingPython || !sameTools(draft.tools,policy);
+    $('chatRepos').disabled = running || sending;
     toolsButton.disabled = $('chatMCP').disabled = sending;
     $('chatMCP').textContent = 'MCP ' + (policy.MCP ? policy.MCP.split('\n').length : 0);
     $('chatMCP').classList.toggle('web',!!policy.MCP);
@@ -449,6 +477,7 @@ function initConversation() {
       : `${names[client]} not found. Choose an installed CLI or launch GhostPlex from a Terminal where the CLI is on PATH.`;
     else if (unsupported) issue = 'Live search requires Codex CLI. Switch to Codex or choose Chat in Tools.';
     else if (missingPython) issue = 'Local Python is unavailable. Turn it off in Tools to continue.';
+    else if ((draft.resourceEpoch || '') !== (c.Resources?.Epoch || '')) issue = 'Repository access changed. Open Repos and review the selection before sending.';
     else if (!sameTools(draft.tools,policy)) issue = 'Tools changed while you were composing. Review Tools and apply your choice before sending.';
     else if (running && !job) issue = 'Waiting for a run in another window.';
     else if (!running && occupied) issue = 'This CLI is busy with another run.';
@@ -474,7 +503,7 @@ function initConversation() {
   input.oninput = () => { draft.text = input.value; controls(); };
   model.oninput = () => { draft.models[draft.client] = model.value; controls(); };
   function request() {
-    return {WorkspaceVersion:activeWorkspace(current)?.Version || 0,IncludeMemory:$('includeMemory').checked,
+    return {ResourceEpoch:draft.resourceEpoch || '',WorkspaceVersion:activeWorkspace(current)?.Version || 0,IncludeMemory:$('includeMemory').checked,
       Thread:current.Thread,Base:latest(current)?.ID || 0,Client:draft.client,ProfileVersion:profile().Version || 0,Model:model.value.trim(),
       Tools:draft.tools,Revision:draft.revision,Pin:draft.pin,Text:input.value,Token:current.Conversation.Paths[draft.client]};
   }
@@ -540,7 +569,7 @@ function initConversation() {
   $('chatPin').oninput = () => $('chatPin').setCustomValidity('');
   $('chatClose').onclick = () => dialog.close();
   dialog.onclose = () => { $('chatPin').value = $('chatPrompt').textContent = ''; };
-  return {open,render,sending:()=>sending,
+  return {open,render,repos,sending:()=>sending,
     forget:(id,name)=>drafts.delete(draftKey(id,name)),
     hasDraft(id,name) {
       const d = drafts.get(draftKey(id,name));

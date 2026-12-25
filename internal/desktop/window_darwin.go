@@ -39,6 +39,9 @@ var html string
 //go:embed style.css
 var css string
 
+//go:embed resources.js
+var resourcesJS string
+
 //go:embed workspaces.js
 var workspacesJS string
 
@@ -99,7 +102,7 @@ func Run(p project.Project, thread string) error {
 	page := strings.NewReplacer(
 		"__NONCE__", rand.Text(), "__CSS__", css,
 		"__MARKED__", "/*!\n"+markedLicense+"*/\n"+markedJS,
-		"__JS__", artifactsJS+"\n"+workspaceJS+"\n"+catalogJS+"\n"+profilesJS+"\n"+gatewayJS+"\n"+conversationJS+"\n"+threadMenuJS+"\n"+environmentsJS+"\n"+workspacesJS+"\n"+js,
+		"__JS__", artifactsJS+"\n"+workspaceJS+"\n"+catalogJS+"\n"+profilesJS+"\n"+gatewayJS+"\n"+resourcesJS+"\n"+conversationJS+"\n"+threadMenuJS+"\n"+environmentsJS+"\n"+workspacesJS+"\n"+js,
 	).Replace(html)
 	body := C.CString(page)
 	defer C.free(unsafe.Pointer(body))

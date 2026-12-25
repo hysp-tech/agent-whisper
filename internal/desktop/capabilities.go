@@ -69,7 +69,7 @@ func hasToolColumn(ctx context.Context, db policyReader, column string) (bool, e
 
 // A v0.27 database remains read-only until the next Send or Apply.
 func ensureTools(ctx context.Context, tx *sql.Tx) error {
-	if _, err := tx.ExecContext(ctx, chatSchema+toolSchema); err != nil {
+	if _, err := tx.ExecContext(ctx, chatSchema+toolSchema+resourceChatSchema); err != nil {
 		return err
 	}
 	ok, err := hasPython(ctx, tx)

@@ -62,7 +62,7 @@ func (s *session) startRegistry(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY, root TEXT UNIQUE NOT NULL, settings TEXT NOT NULL, version INTEGER NOT NULL)`); err != nil {
+	if _, err = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY, root TEXT UNIQUE NOT NULL, settings TEXT NOT NULL, version INTEGER NOT NULL);`+resourceSchema); err != nil {
 		db.Close()
 		return err
 	}
@@ -261,7 +261,7 @@ func (s *session) workspaceAction(ctx context.Context, r request) (any, error) {
 			return nil, err
 		}
 		// Validate the new view before dropping any previews, review tokens or reports.
-		next := session{project: p, registry: s.registry, envVault: s.envVault}
+		next := session{project: p, registry: s.registry, envVault: s.envVault, githubTransport: s.githubTransport}
 		next.setChatDebug(s.debug != nil)
 		v, err := next.snapshot(ctx, request{Thread: r.Thread, Private: true})
 		if err != nil {

@@ -170,6 +170,7 @@ func TestWorkspaceTransfer(t *testing.T) {
 	}
 	one := workspaceTurn(t, s, "topic", 0)
 	two := workspaceTurn(t, s, "topic", one)
+	workspaceCall(t, s, request{Action: "resourceSelect", Thread: "topic", Resource: resource{ID: "linked"}, Mode: "pin"})
 	if err := s.savePanel(ctx, "topic", &artifactPanel{artifactRef: artifactRef{Turn: two}, Width: 48, Open: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +186,7 @@ func TestWorkspaceTransfer(t *testing.T) {
 	r := request{Scope: id, Action: "transferChat", Mode: "copy", Thread: "topic", NewThread: "clone", Destination: id, Base: two}
 	workspaceCall(t, s, r)
 	c, err := s.conversation(ctx, "clone", 0)
-	if err != nil || len(c.Turns) != 2 || c.Tools.Web || c.Pin != "note" || c.Turns[0].ID <= two || c.latest().Revision.Turn != c.Turns[0].ID || c.Panel.Turn != c.latest().ID {
+	if err != nil || len(c.Resources.Selected) != 0 || len(c.Turns) != 2 || c.Tools.Web || c.Pin != "note" || c.Turns[0].ID <= two || c.latest().Revision.Turn != c.Turns[0].ID || c.Panel.Turn != c.latest().ID {
 		t.Fatal(c, err)
 	}
 	// Preexisting turns in a destination can have overlapping IDs.
@@ -205,18 +206,18 @@ func TestWorkspaceTransfer(t *testing.T) {
 		t.Fatal("moved after stale preview")
 	}
 	c, err = s.conversation(ctx, "topic", 0)
-	if err != nil || len(c.Turns) != 2 || !c.Tools.Web {
+	if err != nil || c.Resources.Selected["linked"] != "pin" || len(c.Turns) != 2 || !c.Tools.Web {
 		t.Fatal(c, err)
 	}
 	r.Base = two
 	workspaceCall(t, s, r)
 	v := workspaceCall(t, s, request{Action: "snapshot", Private: true, Thread: "topic"}).(view)
-	if len(v.Conversation.Turns) != 0 || v.Head != 1 || v.Pending != 1 || v.Conversation.Panel != nil {
+	if len(v.Conversation.Resources.Selected) != 0 || len(v.Conversation.Turns) != 0 || v.Head != 1 || v.Pending != 1 || v.Conversation.Panel != nil {
 		t.Fatal(v)
 	}
 	v = workspaceCall(t, s, request{Action: "switchWorkspace", Destination: other, Thread: "target"}).(view)
 	c = v.Conversation
-	if v.Head != 0 || v.Pending != 0 || len(c.Turns) != 2 || c.Tools != (toolPolicy{}) || c.latest().Revision.Turn != c.Turns[0].ID || c.Panel.Turn != c.latest().ID {
+	if v.Head != 0 || v.Pending != 0 || len(c.Resources.Selected) != 0 || len(c.Turns) != 2 || c.Tools != (toolPolicy{}) || c.latest().Revision.Turn != c.Turns[0].ID || c.Panel.Turn != c.latest().ID {
 		t.Fatal(v, c)
 	}
 	last := c.latest().ID

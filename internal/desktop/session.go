@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -21,6 +22,9 @@ import (
 // A serial bridge serves one window and one review at a time. Neither the
 // project path nor the original draft is ever accepted from the web view.
 type session struct {
+	resourceReview            *resourceReview
+	githubTransport           http.RoundTripper
+	device                    *githubDevice
 	registry                  *sql.DB
 	pickedFolder, folderToken string
 	project                   project.Project
@@ -40,6 +44,9 @@ type session struct {
 }
 
 type request struct {
+	Resource                      resource
+	ResourceEpoch                 string
+	Repositories                  []string
 	Scope, Destination, NewThread string
 	Workspace                     workspaceSettings
 	WorkspaceVersion              int64
@@ -297,6 +304,8 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 		return nil, workspaceChanged
 	}
 	switch r.Action {
+	case "resources", "resourceAdd", "resourceSelect", "resourceEdit", "resourceRemove", "resourcePolicy", "resourceReview", "resourceRun", "resourceCheckout", "resourceInspect", "githubConnect", "githubDisconnect", "githubDiscover", "githubDevice", "githubPoll", "githubCancel":
+		return s.resourceAction(ctx, r)
 	case "readWorkspace", "editWorkspace", "createWorkspace", "switchWorkspace", "transferChat", "searchWorkspace":
 		return s.workspaceAction(ctx, r)
 	case "environmentExample":

@@ -41,7 +41,7 @@ async function call(Action, args = {}, scope = state?.WorkspaceID) {
 
 let state, thread = '', target = 0, exchange = 0, sequence = 0, polling = false;
 let historyPages = [0], handoffPages = [0];
-let page = 'thread', filter = 'new', inboxPages = [0];
+let page = 'chat', filter = 'new', inboxPages = [0];
 function showInbox(next = filter) {
   if (next !== filter || page === 'inbox') inboxPages = [0];
   page = 'inbox';
@@ -753,7 +753,7 @@ function renderThreadRows(v,timeline) {
   $('threads').replaceChildren();
   $('archivedThreads').replaceChildren();
   for (const t of v.Threads) {
-    const b = button(null, () => page === 'chat' ? chat.open(t.Name) : navigate(t.Name), 'row');
+    const b = button(null, () => chat.open(t.Name), 'row');
     const marker = el('span',t.Pinned ? 'pin' : 'hash',t.Pinned ? '★' : '#');
     if (t.Pinned) marker.title = 'Pinned';
     const label = el('span','threadLabel',t.DisplayName || t.Name);
@@ -928,7 +928,7 @@ function threadDialog(action, v = state, copy = '') {
       update();
     }
     close();
-    if (create) await (page === 'chat' && !copy ? chat.open(args.Thread) : navigate(args.Thread));
+    if (create) await (copy ? navigate(args.Thread) : chat.open(args.Thread));
     if (result?.draft_id) await openDraft(result.draft_id,post);
     if (!create) await refresh();
     if (!result?.draft_id) notify(create ? `Created #${args.Thread}.` : action === 'subscriptions' ? 'Follow settings saved.' : 'Thread settings saved.');
@@ -1086,9 +1086,6 @@ async function refresh(reset = false) {
       {HandoffRev:exchange,Before:historyPages.at(-1),HandoffsBefore:handoffPages.at(-1)};
     const v = await call('snapshot', {Thread:thread,Private:page === 'chat',...params});
     if (id !== sequence) return;
-    if (!state && page==='thread' && activeWorkspace(v)?.Folder === '') {
-      page = 'chat'; thread = v.Thread; return refresh(true);
-    }
     if (reset || JSON.stringify(v) !== JSON.stringify(state)) {
       const switched = state?.Inbox.Filter !== v.Inbox.Filter || (page === 'thread' && state?.Thread !== v.Thread);
       // Anchor a reader on their current entry when new posts arrive above it.
@@ -1357,7 +1354,7 @@ $('connectionNext').onclick = async e => {
 let assignment, review, phase, busy = false, originalInput, toast;
 const briefFields = ['objective','constraints','evidence','brief'];
 function assignmentFields() {
-  const ref = assignment.reference ? '\n' + assignment.reference : '';
+  const ref = (assignment.reference ? '\n' + assignment.reference : '') + assignmentRefs();
   if ($('fields').hidden) return {Text:$('brief').value + ref};
   return {Objective:$('objective').value + ref, Constraints:$('constraints').value, Evidence:$('evidence').value};
 }
@@ -1416,6 +1413,11 @@ function compose({to,thread,reference = '',workflow,replace,lockRecipient,slug,t
   // Freeze selectable heads when composition starts, even if a poll is in flight.
   const {Threads,Board,Thread} = state, Agents = state.Agents || [];
   assignment = {heads:new Map(Threads.map(t => [t.Name,t.Head])),reference,workflow,replace,lockRecipient};
+  const owner=assignment;
+  resourceRefs(null,updateAssignment);
+  if(state.WorkspaceID && !workflow) call('resources',{Thread:Thread || 'main'}).then(v=>{
+    if(owner===assignment)resourceRefs(v,updateAssignment);
+  }).catch(()=>{});
   const picker = $('assignThread');
   picker.replaceChildren(new Option('＋ New thread',''), ...Threads.map(t => new Option(`#${t.Name} · r${t.Head}`,t.Name)));
   picker.value = thread || (Board ? $('boardThread').value : Thread);
