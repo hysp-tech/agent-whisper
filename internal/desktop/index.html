@@ -23,6 +23,7 @@
     <button id="board" class="row" disabled><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M6 7v6m4-6v3m4-3v4"/></svg>Workspace board</button>
     <button id="flows" class="row" disabled><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="4" cy="5" r="2.5"/><circle cx="4" cy="15" r="2.5"/><circle cx="16" cy="10" r="2.5"/><path d="M6.5 5H8Q10 5 10 7V13Q10 15 8 15H6.5M10 10H13.5"/></svg>Workflows</button>
     <button id="connections" class="row" disabled><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 12l4-4M6 8l-2 2a4.25 4.25 0 0 0 6 6l2-2M8 6l2-2a4.25 4.25 0 0 1 6 6l-2 2"/></svg>Connections<span id="connectedCount" class="badge end" title="Configured MCP connections"></span></button>
+    <button id="environments" class="row" aria-haspopup="dialog"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m10 2 8 4-8 4-8-4zM2 10l8 4 8-4M2 14l8 4 8-4"/></svg>Environments</button>
     <div id="runList" hidden><h2>Latest runs</h2><div id="runs"></div></div>
     <h2 class="row">Threads<button id="addThread" class="end" title="New thread" aria-label="New thread" disabled>＋</button></h2>
     <div id="threads"></div>
@@ -30,7 +31,7 @@
     <h2 class="row">Review queue <span id="count" class="badge"></span></h2>
     <div id="queue"></div>
   </div>
-  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end" id="appVersion">v0.26.2</span></footer>
+  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end" id="appVersion">v0.32.0</span></footer>
 </nav>
 <div id="threadMenu" role="menu" hidden></div>
 <main>
@@ -55,6 +56,7 @@
             <button class="row" id="chatCursor"><span>Cursor<span class="suffix"> CLI</span></span></button>
           </div>
           <input id="chatModel" aria-label="Optional CLI model ID" placeholder="CLI default" maxlength="120" spellcheck="false" autocomplete="off" title="Model ID or alias supported by this CLI. Leave blank for its default.">
+          <button class="row" id="chatTools" aria-haspopup="dialog"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.6" ry="8"/><path d="M2 10h16"/></svg><span>Tools</span><svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m1 1 4 4 4-4"/></svg></button>
           <button class="end primary" id="chatSend">Send ↑</button><button class="end danger" id="chatStop" hidden>Stop</button>
         </div>
       </div>
@@ -119,6 +121,69 @@
   <section><h2>Handoffs</h2><div id="handoffs"></div><div id="pages" class="row pager"></div><small>Only a published acknowledgement changes status.</small></section>
   <section><h2 class="row">Project agents<button class="link end" id="manageAgents" disabled>Manage</button></h2><div id="agents"></div><small id="setup" hidden>Choose Assign work → Other agent to use a Context Capsule without MCP.</small><small>Settings and last recorded activity, not online status or proof of receipt.</small></section>
 </aside>
+<template id="envLocal"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="3" width="17" height="14" rx="3"/><path d="m5 7 3 3-3 3m5 0h4"/></svg></template>
+<template id="envRemote"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10h16"/></svg></template>
+<dialog id="environmentDialog" aria-labelledby="environmentTitle">
+  <header class="row"><h1 id="environmentTitle">Tool environments</h1><span class="badge">Project only</span><button class="end" id="envClose" aria-label="Close environments">×</button></header>
+  <div id="envLayout">
+    <div id="envList" class="scroll"></div>
+    <div id="envBody" class="scroll"></div>
+  </div>
+  <div id="envError" role="alert" hidden></div>
+  <footer class="row"><span id="envAccess">Ask every time</span> Select tested tools in private chat → Tools → Custom. CLI settings stay unchanged.</footer>
+</dialog>
+<dialog id="mcpDialog" aria-labelledby="mcpTitle">
+  <header class="row"><h1 id="mcpTitle">Review MCP call</h1><span class="badge">One call</span></header>
+  <div class="scroll">
+    <div id="mcpReview"></div>
+    <p id="mcpStatus" role="status"></p>
+    <pre id="mcpOutput" class="envTarget" hidden></pre>
+    <small>Results are untrusted. Only status and timing are saved unless you add the result to your message and send it.</small>
+  </div>
+  <footer class="row"><button id="mcpClose">Cancel</button><button id="mcpRun" class="primary end">Run once</button><button id="mcpAdd" class="primary end" hidden>Add to message</button></footer>
+</dialog>
+<dialog id="pythonDialog" aria-labelledby="pythonTitle">
+  <header class="row"><h1 id="pythonTitle">Run Python</h1><span class="localTag">Local sandbox</span></header>
+  <div class="scroll">
+    <p id="pythonOrigin"></p>
+    <div id="pythonSource"></div>
+    <small>Review the code before running. No project files, network, shell or installs. 2 CPU seconds · 5 seconds total · 16 KiB output.</small>
+    <details><summary>Available imports</summary>math, statistics, decimal, fractions, random, datetime, itertools, functools, collections, re, json, csv</details>
+    <div id="pythonStatus" role="status"></div>
+    <pre id="pythonOutput" hidden></pre>
+    <small>Only the run status and timing are saved. Add output to your message to review it before sending to Mira.</small>
+  </div>
+  <footer class="row"><button id="pythonClose">Close</button><button class="end primary" id="pythonRun">Run locally</button><button id="pythonAdd" class="primary" hidden>Add to message</button></footer>
+</dialog>
+<dialog id="toolsDialog" aria-labelledby="toolsTitle">
+  <header class="row"><h1 id="toolsTitle">Mira’s tools</h1><span id="toolsHarness" class="row"></span></header>
+  <div class="scroll">
+    <p id="toolsThread"></p>
+    <div id="toolModes" role="group" aria-label="Tool preset">
+      <button id="toolsChat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-6 3v-4a3 3 0 0 1-1-2V7a3 3 0 0 1 3-3Z"/><path d="M8 9h8M8 13h5"/></svg>Chat<small>No tools</small></button>
+      <button id="toolsResearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 5 5M3 10h14"/><ellipse cx="10" cy="10" rx="3.3" ry="7.5"/></svg>Research<small>Live web</small></button>
+      <button id="toolsCustom"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>Custom<small>Choose tools</small></button>
+    </div>
+    <div id="toolAccess">
+      <div class="row"><strong>Live web search</strong><span id="webState" class="end"></span><input class="end" type="checkbox" id="toolsWeb" aria-label="Live web search"></div>
+      <p id="webNote" role="status"></p>
+      <div class="row pythonRow"><strong>Local Python</strong><span id="pythonState" class="end"></span><input class="end" type="checkbox" id="toolsPython" aria-label="Local Python"></div>
+      <p id="pythonNote"></p>
+      <section id="mcpSettings" hidden>
+        <div class="row pythonRow"><strong>MCP environment</strong><span class="end badge" id="mcpCount"></span></div>
+        <select id="mcpEnvironment" aria-label="MCP environment"></select>
+        <div id="mcpChoices" hidden></div>
+        <small id="mcpNote"></small>
+      </section>
+    </div>
+    <small>CLIs have no direct MCP, project file or shell access. Shared handoffs are unchanged.</small>
+    <button id="toolsEnvironments" class="link" aria-haspopup="dialog">Manage MCP environments…</button>
+    <label class="row"><input type="checkbox" id="toolsDefault">Also use for new chats in this project</label>
+    <small id="toolsDefaultNote"></small>
+    <p role="alert" id="toolsError" hidden></p>
+  </div>
+  <footer class="row"><button class="end" id="toolsCancel">Cancel</button><button class="primary" id="toolsSave">Apply to thread</button></footer>
+</dialog>
 <dialog id="profileDialog" aria-labelledby="profileTitle">
   <header class="row"><h1 id="profileTitle">Harness profiles</h1><span class="badge">Private chat</span></header>
   <div class="scroll">

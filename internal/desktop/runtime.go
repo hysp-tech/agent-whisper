@@ -21,6 +21,7 @@ import (
 // supply a command, flag, working directory or path to an executable.
 type adapter struct {
 	debug       *chatTrace
+	search      *webSearch
 	args        []string
 	unwrap      func([]byte) (string, error)
 	prepareTemp func(*exec.Cmd) error
@@ -48,18 +49,29 @@ func runtimeFor(name string, readProject bool) (adapter, bool) {
 		if readProject {
 			return adapter{}, false
 		}
-		return adapter{args: []string{
-			"exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
-			"--sandbox", "read-only", "--no-subagents", "--disable", "shell_tool", "--disable", "unified_exec",
-			"--disable", "apps", "--disable", "hooks", "-c", `web_search="disabled"`, "--color", "never", "-",
-		}, unwrap: func(b []byte) (string, error) { return string(b), nil }}, true
+		return adapter{args: codexArgs(false), unwrap: func(b []byte) (string, error) { return string(b), nil }}, true
 	}
 	return adapter{}, false
 }
 
+func codexArgs(web bool) []string {
+	args := []string{"exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
+		"--sandbox", "read-only", "--no-subagents", "--disable", "shell_tool", "--disable", "unified_exec",
+		"--disable", "apps", "--disable", "hooks"}
+	if web {
+		args = append(args, "--web-search", "live", "--json")
+	} else {
+		args = append(args, "-c", `web_search="disabled"`)
+	}
+	return append(args, "--color", "never", "-")
+}
+
 var chatModel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$`)
 
-func (s *session) chatAdapter(name string, profile harnessProfile) (adapter, error) {
+func (s *session) chatAdapter(name string, profile harnessProfile, tools toolPolicy) (adapter, error) {
+	if err := tools.check(name); err != nil {
+		return adapter{}, err
+	}
 	a, ok := runtimeFor(name, false)
 	if name == "cursor" {
 		// Private chat only. Cursor can reject workspace exclusion and tool
@@ -78,7 +90,11 @@ func (s *session) chatAdapter(name string, profile harnessProfile) (adapter, err
 	}
 	pos := len(a.args)
 	if name == "codex" {
-		pos-- // Keep the stdin marker last.
+		if tools.Web {
+			a.search = &webSearch{activity: "unreported"}
+			a.args, a.unwrap = codexArgs(true), a.search.decode
+		}
+		pos = len(a.args) - 1 // Keep the stdin marker last.
 		options = append(options, "--no-read-memories")
 	}
 	a.args = slices.Insert(a.args, pos, options...)
@@ -292,14 +308,28 @@ func (a adapter) run(ctx context.Context, path, dir, prompt string) (answer stri
 	} else if a.prepareTemp != nil {
 		return "", errors.New("This CLI requires a private working directory.")
 	}
+	if a.search != nil {
+		stage = "check live search support"
+		if err := a.search.prepare(ctx, path, cmd.Dir); err != nil {
+			return "", err
+		}
+		output.limit = 4 << 20 // Bound JSONL overhead separately from the final answer.
+	}
 	cmd.WaitDelay = 2 * time.Second
 	cancelGroup(cmd)
 	cmd.Stdin, cmd.Stdout = strings.NewReader(prompt), &output
+	if a.search != nil {
+		a.search.stream.output = &output
+		cmd.Stdout = a.search
+	}
 	if a.failureHint != nil || a.debug != nil {
 		cmd.Stderr = &diagnostic
 	}
 	stage = "start CLI"
 	if err := cmd.Run(); err != nil {
+		if a.search != nil {
+			_, _ = a.search.decode(output.buf.Bytes())
+		}
 		if cmd.ProcessState != nil {
 			stage = "run CLI"
 		}
@@ -312,6 +342,10 @@ func (a adapter) run(ctx context.Context, path, dir, prompt string) (answer stri
 	}
 	if output.truncated {
 		stage = "reply exceeded 128 KiB"
+		if a.search != nil {
+			stage = "event stream exceeded 4 MiB"
+			_, _ = a.search.decode(output.buf.Bytes())
+		}
 		return "", invalidReply
 	}
 	if !utf8.Valid(output.buf.Bytes()) {

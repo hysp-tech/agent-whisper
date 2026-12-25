@@ -5,7 +5,7 @@ import WebKit
 
 func finish(_ error: String? = nil) -> Never {
     if let error { print("FAIL: \(error)"); exit(1) }
-    print("PASS: private reply artifacts, thread menu, harness profiles, model picker and debug reports")
+    print("PASS: private reply artifacts, thread menu, harness profiles, model picker, debug reports, research timeline, Python review and reviewed MCP calls, templates and imports")
     exit(0)
 }
 
@@ -142,6 +142,188 @@ let checks = #"""
   check(compareSource('a\n'.repeat(5000),'b\n'.repeat(5000)).childElementCount<=3, 'bounded diff');
   await testThreadMenu(check);
   await testProfiles(check);
+
+  const toolView = {...state,Thread:'tools',Threads:[{Name:'tools',Head:0,Seen:0}],Conversation:{...state.Conversation,Turns:[],Included:0,
+    Profiles:{},Models:{},Harnesses:{codex:{Web:true},claude:{},cursor:{}},Tools:{Mode:'',Web:false}}};
+  let savedTools, pythonRequest, sends = 0;
+  call = async (action,args) => {
+    if (action==='snapshot') return {...toolView,Conversation:{...toolView.Conversation}};
+    if (action==='saveTools') {
+      savedTools = args;
+      toolView.Conversation.Tools = args.Tools;
+      if (args.SetDefault) toolView.Conversation.DefaultTools = args.Tools;
+      return;
+    }
+    if (action==='chatPreview') { request = args; return 'Research preview'; }
+    if (action==='chatSend') sends++;
+    if (action==='startPython') { pythonRequest = args; return 'token'; }
+    if (action==='readPython') {
+      check(args.Token==='token' && args.Thread==='tools','run token');
+      return {State:'completed',Output:'42\n',MS:45};
+    }
+    throw Error('Unexpected call: '+action);
+  };
+  thread = toolView.Thread;
+  await refresh(true);
+  $('chatInput').value='Bellevue'; $('chatInput').oninput();
+  $('chatTools').click();
+  check($('toolsDialog').open && $('toolsChat').getAttribute('aria-pressed')==='true','tools default off');
+  $('toolsResearch').click();
+  check($('webState').textContent==='On' && $('webNote').textContent.includes('external'),'research privacy '+$('toolsHarness').textContent+' '+$('webNote').textContent+' '+$('error').textContent);
+  $('toolsCancel').click();
+  check(!savedTools && $('chatScope').textContent.includes('No tools'),'cancel does not grant');
+  $('chatTools').click(); $('toolsResearch').click(); $('toolsDefault').click(); await $('toolsSave').onclick();
+  check(savedTools.Thread==='tools' && savedTools.SetDefault && savedTools.Tools.Web && savedTools.Tools.Mode==='research' &&
+    !$('chatSend').disabled && $('chatInput').value==='Bellevue' && $('chatScope').textContent.includes('Live web'),'apply without losing draft');
+  await $('chatPreview').onclick();
+  check(request.Tools.Web && $('chatPath').textContent.includes('Live web'),'scope in preview');
+  $('chatClose').click();
+  $('chatClaude').click();
+  check($('chatSend').disabled && $('chatIssue').textContent.includes('Codex CLI'),'blocked unsupported switch');
+  $('chatTools').click();
+  check($('toolsResearch').disabled && $('toolsSave').disabled,'unsupported research disabled');
+  $('toolsCancel').click(); $('chatCodex').click();
+  check(!$('chatSend').disabled && $('chatTools').classList.contains('web'),'restore research');
+  $('chatTools').click(); $('toolsCustom').click(); $('toolsWeb').click(); await $('toolsSave').onclick();
+  check(!savedTools.Tools.Web && savedTools.Tools.Mode==='custom' && !savedTools.SetDefault,'custom switch and independent default');
+  toolView.Conversation.Tools={Mode:'research',Web:true};
+  toolView.Conversation.Turns=[{...first,Search:'completed'}];
+  await refresh();
+  check($('chatSend').disabled && $('chatIssue').textContent.includes('composing'),'no silent escalation on poll');
+  check($('chatTurns').querySelector('.searchActivity.completed') && $('chatTurns').querySelector('.openArtifact'),'activity alongside artifact');
+  $('chatTools').click(); $('toolsChat').click(); await $('toolsSave').onclick();
+  check(!$('chatSend').disabled && !savedTools.Tools.Web,'return to Chat');
+  $('chatTools').click(); $('toolsCustom').click();
+  check($('toolsPython').disabled && !$('toolsPython').checked,'no unsandboxed fallback');
+  $('toolsCancel').click();
+  const searching = {...first,ID:2,State:'running',Answer:'',Search:'requested',Activity:[{Kind:'ready',MS:10}]};
+  toolView.Conversation.Turns=[first,searching];
+  await refresh();
+  const timeline = () => $('chatTurns').querySelector('.toolTimeline');
+  check(timeline().open && timeline().textContent.includes('Live search enabled'),'live timeline');
+  timeline().open = false;
+  const oldCard = $('chatTurns').querySelector('.artifact');
+  toolView.Conversation.Turns=[first,{...searching,Activity:[...searching.Activity,{Kind:'search-started',MS:750}]}];
+  await refresh();
+  check(!timeline().open && timeline().textContent.includes('Web search started') && oldCard.isConnected,'live update preserves reading state');
+  toolView.Conversation.PythonAvailable=true;
+  toolView.Conversation.Turns=[first,{...searching,State:'completed',Search:'completed',Answer:'```python\nprint(42)\n```'}];
+  await refresh();
+  const pythonButton = () => $('chatTurns').querySelector('.runPython');
+  pythonButton().click();
+  check($('toolsDialog').open && $('toolsPython').checked && !$('toolsPython').disabled && !pythonRequest,'enable only');
+  await $('toolsSave').onclick();
+  check(savedTools.Tools.Python && !savedTools.Tools.Web && pythonButton().textContent.includes('Run Python'),'python independent of research');
+  pythonButton().click();
+  check($('pythonDialog').open && $('pythonSource').textContent==='print(42)' && !pythonRequest,'review exact code before running');
+  await $('pythonRun').onclick();
+  check(pythonRequest.Thread==='tools' && pythonRequest.Revision.Turn===2 && pythonRequest.Revision.Source==='print(42)' &&
+    $('pythonOutput').textContent==='42\n' && $('pythonStatus').textContent.includes('45 ms') && $('chatInput').value==='Bellevue','local result only');
+  $('pythonAdd').click();
+  check(!$('pythonDialog').open && $('chatInput').value.startsWith('Bellevue\n\nLocal Python result') &&
+    $('chatInput').value.endsWith('42\n') && sends===0,'append without sending');
+  const registry = {Version:0,Environments:[{ID:'default',Name:'Default'}]};
+  const envButton = text => Array.from($('envBody').querySelectorAll('button')).find(b => b.textContent === text);
+  const envField = label => $('envBody').querySelector(`[aria-label="${label}"]`);
+  let tests = 0, justSaved, approvals = 0, imports = 0;
+  const template = {Format:'ghostplex.environment.v1',Name:'Forecast copy',Servers:[{Name:'Archive',Target:'https://example.invalid/mcp',Transport:'https',Keys:['Bearer']}]};
+  const chatCall = call;
+  const envAction = text => Array.from($('envList').querySelectorAll('button')).find(b => b.textContent === text);
+
+  call = async (action,args) => {
+    if (action === 'environments') return registry;
+    if (action === 'environmentExample') return {Name:'Example',Transport:'stdio',Target:'/opt/test',Args:['-read-only']};
+    if (action === 'environmentTemplates') return [template];
+    if (action === 'exportEnvironment') return JSON.stringify(template);
+    if (action === 'previewEnvironment') return JSON.parse(args.Text);
+    if (action === 'importEnvironment') {
+      imports++;
+      registry.Environments.push({...JSON.parse(args.Text),ID:'copy',Servers:[{...template.Servers[0],NeedsValues:true,Enabled:false,ID:'second'}]});
+      return registry;
+    }
+    if (action === 'snapshot' || action === 'saveTools' || action === 'chatSend') return chatCall(action,args);
+    if (action === 'reviewMCP') {
+      check(args.Thread==='tools' && args.ID===3,'review targets saved turn');
+      return {Token:'review',Tool:'get_forecast',Arguments:'{"location":"<b>Bellevue</b>"}',Server:registry.Environments[0].Servers[0]};
+    }
+    if (action === 'startMCP') {
+      check(args.Token === 'review' && !args.Arguments,'review token only');
+      approvals++;
+      return 'run';
+    }
+    if (action === 'readMCP') {
+      check(args.Token === 'run','run token');
+      toolView.Conversation.PendingMCP = '';
+      toolView.Conversation.Turns[0].Activity = [{Kind:'mcp-completed',MS:34}];
+      return {State:'completed',MS:34,Output:'<b>Rain</b>'};
+    }
+    const edit = args.EnvironmentEdit;
+    if (action === 'saveServer') {
+      justSaved = edit;
+      registry.Environments[0].Servers = [{...edit.Config,ID:'test',Enabled:true}];
+    } else if (action === 'startDiscovery') {
+      check(!edit.Values && edit.Server === 'test' && args.Base === 1, 'test only the saved server');
+      tests++;
+      return 'test-ticket';
+    } else if (action === 'readDiscovery') {
+      check(args.Token === 'test-ticket','test ticket');
+      registry.Environments[0].Servers[0].Last = {At:new Date().toISOString(),Tools:['get_forecast'],Ticket:'tested',Inputs:{get_forecast:{location:'string'}}};
+    } else throw Error('unexpected environment action: '+action);
+    registry.Version++;
+    return registry;
+  };
+  await $('environments').onclick();
+  check($('environmentDialog').open && $('envBody').textContent.includes('No servers yet'),'open empty environment');
+  await envButton('Use read-only GhostPlex example').onclick();
+  check(envField('Server address').value === '/opt/test' && $('envBody').querySelector('textarea').value === '-read-only' && !tests,'example is only a prefill');
+  envButton('Cancel').click();
+  envButton('＋ Add server').click();
+  envField('Server name').value = '<b>Example</b>';
+  envField('Server address').value = '/opt/example';
+  $('envBody').querySelector('textarea').value = 'an argument with spaces\n--stdio';
+  envButton('＋ Variable').click();
+  envField('Variable name').value = 'EXAMPLE';
+  envField('Variable value').value = 'fixture-value';
+  await envButton('Save server').onclick({detail:1});
+  check(justSaved.Values.EXAMPLE === 'fixture-value' && justSaved.Config.Args.length === 2 && tests === 0 &&
+    $('envBody').textContent.includes('Not tested') && !$('envBody').querySelector('b,input'),'save without execution or markup');
+  envButton('Edit').click();
+  check(!envField('Variable value').value && envField('Variable value').type === 'password','no secret roundtrip');
+  envButton('Cancel').click(); envButton('Test…').click();
+  check(!tests && $('envBody').textContent.includes('an argument with spaces') && $('envBody').textContent.includes('EXAMPLE') &&
+    !$('envBody').textContent.includes('fixture-value'),'review launch without secret');
+  await envButton('Start & test').onclick({detail:1});
+  check(tests === 1 && $('envBody').textContent.includes('get_forecast') && $('envBody').textContent.includes('Test passed'),'test result');
+  await envButton('Export…').onclick();
+  check($('envBody').querySelector('textarea').readOnly && !$('envBody').textContent.includes('fixture-value'),'review export');
+  envButton('Cancel').click();
+  await envAction('Templates…').onclick(); envButton('Preview').click();
+  check(!imports && $('envBody').textContent.includes('example.invalid'),'preview template');
+  envButton('Cancel').click(); envAction('Import JSON…').click();
+  $('envBody').querySelector('textarea').value = JSON.stringify(template);
+  await envButton('Preview import').onclick({detail:1});
+  check(!imports && tests===1,'import preview only');
+  await envButton('Create disabled').onclick({detail:1});
+  check(imports===1 && envButton('Enable').disabled && envButton('Test…').disabled && tests===1,'inert import');
+  $('envClose').click();
+  await new Promise(r=>setTimeout(r,50));
+  $('chatTools').click(); $('toolsCustom').click(); await Promise.resolve();
+  $('mcpEnvironment').value='default'; $('mcpEnvironment').onchange();
+  const option = $('mcpChoices').querySelector('input');
+  check(option && !option.checked && !$('mcpChoices').querySelector('b'),'test never selects');
+  option.click();
+  check($('toolsDefault').disabled && !$('toolsDefault').checked,'MCP thread only');
+  await $('toolsSave').onclick();
+  check(savedTools.Tools.MCP==='tested:get_forecast' && !approvals,'explicit selection only');
+  toolView.Conversation.Turns=[{...first,ID:3,Answer:'sample',State:'completed'}];
+  toolView.Conversation.PendingMCP='get_forecast'; await refresh();
+  await $('chatTurns').querySelector('.mcpRequest button').onclick();
+  check($('mcpDialog').open && !approvals && $('mcpReview').textContent.includes('Bellevue') && !$('mcpReview').querySelector('b') && $('mcpReview').textContent.includes('/opt/example'),'review exact call as text');
+  await $('mcpRun').onclick({detail:1});
+  check(approvals===1 && $('mcpOutput').textContent==='<b>Rain</b>' && !$('mcpOutput').querySelector('b') && !$('chatInput').value.includes('Rain'),'result withheld');
+  check($('chatTurns').querySelector('.mcpHistory') && !$('chatTurns').querySelector('.mcpHistory').open,'completed call collapsed');
+  $('mcpAdd').click();
+  check(!sends && !$('mcpDialog').open && $('chatInput').value.includes('Rain') && !$('chatTurns').querySelector('.mcpRequest'),'manual follow-up');
   window.webkit.messageHandlers.test.postMessage('ok');
 })().catch(e => window.webkit.messageHandlers.test.postMessage(String(e)));
 """#
@@ -155,7 +337,7 @@ config.userContentController.add(Test(), name: "test")
 let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 1000, height: 800), configuration: config)
 let menuTests = try String(contentsOfFile: "scripts/test-thread-menu.js", encoding: .utf8)
 let profileTests = try String(contentsOfFile: "scripts/test-profiles.js", encoding: .utf8)
-let js = try [read("artifacts.js"), read("workspace.js"), read("catalog.js"), read("profiles.js"), read("conversation.js"), read("thread-menu.js"), read("app.js").components(separatedBy: "\nrefresh();")[0], menuTests, profileTests, checks].joined(separator: "\n")
+let js = try [read("artifacts.js"), read("workspace.js"), read("catalog.js"), read("profiles.js"), read("gateway.js"), read("conversation.js"), read("thread-menu.js"), read("environments.js"), read("app.js").components(separatedBy: "\nrefresh();")[0], menuTests, profileTests, checks].joined(separator: "\n")
 let html = try read("index.html")
     .replacingOccurrences(of: "__NONCE__", with: "testnonce")
     .replacingOccurrences(of: "__CSS__", with: read("style.css"))

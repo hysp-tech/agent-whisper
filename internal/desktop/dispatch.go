@@ -234,6 +234,21 @@ func (s *session) stopRun(id string) error {
 }
 
 func (s *session) shutdown() {
+	if j := s.gateway; j != nil {
+		j.cancel()
+		<-j.done
+		s.gateway = nil
+	}
+	if j := s.discovery; j != nil {
+		j.cancel()
+		<-j.done
+		s.discovery = nil
+	}
+	if j := s.python; j != nil {
+		j.cancel()
+		<-j.done
+		s.python = nil
+	}
 	if j := s.catalog; j != nil {
 		s.cancelCatalog()
 		<-j.done

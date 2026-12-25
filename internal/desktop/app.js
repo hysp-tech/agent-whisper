@@ -1611,5 +1611,6 @@ $('discard').onclick = () => mode('discard');
 $('next').onclick = e => { if (e.detail <= 1) act({edit:'preview',approve:'publish',discard:'discard'}[phase]); };
 $('text').oninput = updateControls;
 const chat = initConversation();
+initEnvironments();
 refresh();
 setInterval(() => { if (!polling && !busy && $('threadMenu').hidden && !document.querySelector('dialog[open]') && !document.hidden) refresh(); },2000);

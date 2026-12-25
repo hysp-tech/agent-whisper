@@ -6,7 +6,7 @@ const artifactKey = ref => `${ref.Turn}:${ref.Block}`;
 function artifactType(lang,source) {
   if (embeddedImage(source.trim()) && /^(image|png|jpg|jpeg|webp|gif|svg|avif)?$/.test(lang)) return 'image';
   if (lang === 'image') return 'text';
-  const alias = new Map([['htm','html'],['md','markdown'],['js','javascript'],['ts','typescript'],['py','python'],['txt','text']]);
+  const alias = new Map([['htm','html'],['md','markdown'],['js','javascript'],['ts','typescript'],['py','python'],['python3','python'],['txt','text']]);
   return /^[a-z0-9_+#.-]{1,40}$/.test(lang) ? alias.get(lang) || lang : 'text';
 }
 
@@ -66,7 +66,7 @@ function compareSource(from,to) {
   return output;
 }
 
-function initWorkspace(revise) {
+function initWorkspace(revise,reviewPython) {
   const panel = $('studio'), divider = $('studioDivider'), area = $('workspace');
   const file = $('studioFile'), version = $('studioVersion'), base = $('diffBase');
   const view = $('studioView'), diff = $('studioDiff'), toggle = $('openStudio');
@@ -74,6 +74,13 @@ function initWorkspace(revise) {
   let items = new Map(), groups = [], extras = new Map(), visible = [];
   const pick = key => items.get(key);
   const persist = () => call('chatPanel',{Thread:owner,Panel:settings}).catch(e=>notify(e.message));
+
+  function addRun(card,a) {
+    if (!reviewPython || a.Language !== 'python') return;
+    const run = button(state?.Conversation?.Tools?.Python ? '▷ Run Python…' : 'Enable Python…',()=>reviewPython(a),'runPython');
+    run.title = 'Review this block before running it locally';
+    card.querySelector('.artifactBar').append(run);
+  }
 
   function collect(turn,inline) {
     const cards = [];
@@ -83,6 +90,7 @@ function initWorkspace(revise) {
       cards.push(a);
       if (!inline) return el('span');
       const card = artifact(lang,Source,alt);
+      addRun(card,a);
       const open = button('Workspace ↗',()=>openCard(a),'openArtifact');
       open.title = 'Open in workspace';
       const bar = card.querySelector('.artifactBar');
@@ -170,7 +178,9 @@ function initWorkspace(revise) {
     if (selected !== a.key) {
       selected = a.key;
       compare(false);
-      view.replaceChildren(artifact(a.lang,a.Source,a.alt,'workspace'));
+      const card = artifact(a.lang,a.Source,a.alt,'workspace');
+      addRun(card,a);
+      view.replaceChildren(card);
     } else if (!diff.hidden && base.options.length !== a.group.length-1) compare(true);
   }
 

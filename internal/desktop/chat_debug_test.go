@@ -108,7 +108,7 @@ func TestChatDebugLimits(t *testing.T) {
 	if len(waitChat(t, s, "completed").DebugTurns) != 0 {
 		t.Fatal("success created a report")
 	}
-	a, _ := s.chatAdapter("codex", harnessProfile{})
+	a, _ := s.chatAdapter("codex", harnessProfile{}, toolPolicy{})
 	a.debug = &chatTrace{store: s.debug, id: 2, thread: "main", harness: "codex"}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

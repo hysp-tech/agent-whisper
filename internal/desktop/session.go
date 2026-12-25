@@ -1,4 +1,4 @@
-// Package desktop presents a local project in a single, non-networked window.
+// Package desktop presents a local project in a single window.
 package desktop
 
 import (
@@ -20,23 +20,33 @@ import (
 // A serial bridge serves one window and one review at a time. Neither the
 // project path nor the original draft is ever accepted from the web view.
 type session struct {
-	project    project.Project
-	initial    string
-	current    *review
-	preview    *dispatchPlan
-	connection *connectionPreview
-	jobs       map[string]*job
-	catalog    *catalogJob
-	debug      *chatReports
+	project       project.Project
+	initial       string
+	current       *review
+	preview       *dispatchPlan
+	connection    *connectionPreview
+	jobs          map[string]*job
+	catalog       *catalogJob
+	python        *pythonJob
+	discovery     *discoveryJob
+	gateway       *gatewayJob
+	gatewayReview *gatewayReview
+	envVault      environmentVault
+	debug         *chatReports
 }
 
 type request struct {
+	EnvironmentEdit    environmentEdit
 	Action, Thread, To string
 	Client, Mode       string
 	Private            bool
 	Revision           *artifactRevision
 	Panel              *artifactPanel
 	Model, Pin         string
+	Tools              toolPolicy
+	PreviousTools      toolPolicy
+	DefaultTools       toolPolicy
+	SetDefault         bool
 	Profiles           map[string]harnessProfile
 	ProfileVersion     int64
 	Status             string
@@ -259,6 +269,12 @@ func (s *session) inspect(ctx context.Context, id int64) (review, error) {
 
 func (s *session) handle(ctx context.Context, r request) (any, error) {
 	switch r.Action {
+	case "environmentExample":
+		return s.exampleServer(), nil
+	case "exportEnvironment", "importEnvironment", "previewEnvironment", "environmentTemplates":
+		return s.templateRequest(ctx, r)
+	case "environments", "saveEnvironment", "deleteEnvironment", "saveServer", "deleteServer", "enableServer", "startDiscovery", "readDiscovery", "cancelDiscovery":
+		return s.environmentRequest(ctx, r)
 	case "setMuseApp":
 		return nil, s.project.SetMuseApp(r.Enabled)
 	case "capsulePreview", "capsulePosts", "capsuleReply":
@@ -278,6 +294,12 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 		return s.snapshot(ctx, r)
 	case "startCatalog", "readCatalog", "cancelCatalog":
 		return s.catalogRequest(r)
+	case "reviewMCP", "startMCP", "readMCP", "cancelMCP":
+		return s.gatewayRequest(ctx, r)
+	case "startPython", "readPython", "cancelPython":
+		return s.pythonRequest(ctx, r)
+	case "saveTools":
+		return nil, s.saveTools(ctx, r)
 	case "saveProfiles":
 		return nil, s.saveProfiles(ctx, r.Profiles)
 	case "chatPanel":

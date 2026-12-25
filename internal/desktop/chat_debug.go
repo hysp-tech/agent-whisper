@@ -79,6 +79,8 @@ type chatTrace struct {
 	thread, harness string
 	id              int64
 	profile         harnessProfile
+	search          *webSearch
+	tools           toolPolicy
 }
 
 // Never interpolate a CLI line, exception message, argv, path, or environment.
@@ -132,7 +134,25 @@ func (t *chatTrace) record(ctx context.Context, start time.Time, stage string, c
 	fmt.Fprintf(&b, "Private chat · %s/%s · %s\n", runtime.GOOS, runtime.GOARCH, start.UTC().Format(time.RFC3339))
 	fmt.Fprintf(&b, "Harness: %s\nModel: %s\nEffort: %s · Detail: %s\n", t.harness, defaultOption(t.profile.Model), defaultOption(t.profile.Effort), defaultOption(t.profile.Verbosity))
 	if t.harness == "codex" {
-		b.WriteString("Mode: --ignore-user-config · tools and web search disabled\n")
+		b.WriteString("Mode: --ignore-user-config\n")
+	}
+	mode := t.tools.Mode
+	if mode == "" {
+		mode = "chat"
+	}
+	configured, activity := "none", "off"
+	if t.search != nil {
+		activity = t.search.activity
+		if t.search.configured {
+			configured = "live web only"
+		}
+	}
+	fmt.Fprintf(&b, "Tools: %s · requested web: %t · configured: %s · search events: %s\n", mode, t.tools.Web, configured, activity)
+	if t.tools.MCP != "" {
+		b.WriteString("MCP: reviewed requests via GhostPlex only (not a CLI permission)\n")
+	}
+	if t.tools.Python {
+		b.WriteString("Python: manual local runs only (not a CLI permission)\n")
 	}
 	fmt.Fprintf(&b, "Elapsed: %s · Timeout: %s\nStage: %s\nExit code: %s\n", time.Since(start).Round(time.Millisecond), t.profile.duration(), stage, exit)
 	fmt.Fprintf(&b, "Signals: %s\n", failureSignals(stderr.buf.Bytes()))

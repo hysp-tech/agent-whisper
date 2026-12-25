@@ -515,11 +515,11 @@ body:not(.chatting) :is(#studio,#studioDivider) { display:none }
   body.chatting:has(.split) { grid-template-columns:minmax(0,1fr) }
   body.chatting:has(.split) nav { display:none }
 }
-@container (max-width:610px) {
+@container (max-width:680px) {
   #chatRoutes .suffix { display:none }
   #chatModel { flex:1; min-width:75px }
 }
-@container (max-width:480px) {
+@container (max-width:565px) {
   #chatRoutes button>span:not(.avatar) { display:none }
 }
 @container (max-width:430px) {
@@ -572,3 +572,112 @@ body:not(.chatting) :is(#studio,#studioDivider) { display:none }
 #modelResults button[aria-current] { background:var(--tint); color:var(--violet) }
 #modelResults small { margin:2px 0 0; font-weight:400 }
 #modelResults button>span:first-child small { font:11px/1.4 ui-monospace,Menlo,monospace }
+
+/* Per-conversation permissions, separate from the harness's model settings. */
+#chatTools { gap:5px; padding:7px 9px; font-size:12px; white-space:nowrap }
+#chatTools.web { background:var(--tint); border-color:#d6ccff; color:var(--violet) }
+@container (max-width:440px) { #chatTools { padding-inline:6px } #chatTools svg:last-child { display:none } }
+#toolsDialog { width:min(520px,92vw) }
+#toolsHarness { font-size:13px; color:var(--muted); gap:6px }
+#toolsHarness .avatar { width:21px; height:21px; border-radius:6px }
+#toolsThread { color:var(--muted) }
+#toolModes { display:grid; grid-template-columns:repeat(3,1fr); gap:9px; margin:13px 0 16px }
+#toolModes button { padding:13px; text-align:left; border-radius:11px; font-weight:620; position:relative }
+#toolModes button[aria-pressed=true] { background:#f6f4ff; color:var(--violet); border-color:#9981dd; box-shadow:0 0 0 1px #9981dd }
+#toolModes button[aria-pressed=true]::after { content:'✓'; position:absolute; right:11px; top:12px }
+#toolModes svg { display:block; width:22px; height:22px; margin-bottom:10px; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; fill:none }
+#toolModes small { margin:2px 0 0; font-weight:400 }
+#toolAccess { padding:13px 15px; border-radius:10px; background:var(--paper); margin-bottom:10px }
+#webNote,#webState { font-size:12px; color:var(--muted) }
+#webNote { margin-top:5px; line-height:1.55 }
+#webState.enabled { color:var(--violet); font-weight:600 }
+#toolsDialog input { accent-color:var(--violet); cursor:pointer }
+#toolsDialog label { border-top:1px solid var(--line); padding-top:16px; margin-bottom:2px; cursor:pointer; gap:6px }
+#toolsDefaultNote { margin-left:25px }
+#toolsError { margin-top:10px; color:#a4323c }
+#chatTurns .searchActivity { display:inline-block; font-weight:540; background:#fff3da; color:#895000; border-radius:6px; padding:3px 8px; margin:9px 0 3px; font-size:12px }
+#chatTurns .searchActivity.completed { background:#e3f5ee; color:#18614e }
+#chatTurns .searchActivity.requested { color:var(--violet); background:var(--tint) }
+
+#toolAccess .pythonRow { margin-top:12px; padding-top:12px; border-top:1px solid var(--line) }
+#pythonNote,#pythonState { font-size:12px; color:var(--muted) }
+#pythonNote { margin-top:5px; line-height:1.55 }
+.artifactBar .runPython,.localTag { color:#18614e; background:#e3f5ee; border-color:transparent }
+.localTag { border-radius:8px; padding:5px 9px; font-size:12px; font-weight:560 }
+#pythonSource { margin:10px 0; overflow:auto; border-radius:10px; max-height:36vh }
+#pythonDialog details { font-size:12px; margin-top:8px; color:var(--muted) }
+#pythonDialog summary,.toolTimeline summary { cursor:pointer; color:var(--violet); font-weight:560 }
+#pythonStatus { margin:16px 0 6px; font-weight:600 }
+#pythonOutput { white-space:pre-wrap; overflow:auto; max-height:23vh; padding:12px; background:var(--paper); border-radius:9px; margin-bottom:10px; user-select:text }
+.toolTimeline { font-size:12px; margin:9px 0 6px; max-width:470px }
+.toolTimeline ol { margin:8px 0 10px 5px; padding:0 0 0 14px; border-left:1px solid #d6ccff; color:var(--muted) }
+.toolTimeline li { position:relative; line-height:1.5; padding:3px 0 }
+.toolTimeline li::before { content:''; position:absolute; left:-18px; width:7px; height:7px; border-radius:50%; background:#9981dd; box-shadow:0 0 0 2px white }
+.toolTimeline li.warning { color:#a4323c }
+.toolTimeline li.warning::before { background:#bf5360 }
+.toolTimeline .end { font-variant-numeric:tabular-nums }
+
+/* Project-local MCP registry, distinct from external agent connections. */
+#environments { min-height:39px; font-weight:620 }
+#environmentDialog { width:min(840px,94vw); height:min(650px,90vh) }
+#environmentDialog header { justify-content:flex-start }
+#envClose { border:0; font-size:22px; color:var(--muted) }
+#envLayout { display:grid; grid-template-columns:minmax(156px,24%) minmax(0,1fr); min-height:0; flex:1 }
+#envList { background:var(--paper); padding:22px 12px; border-right:1px solid var(--line) }
+#envList h2 { margin:0 10px 12px }
+#envList button { width:100%; padding:10px; margin-bottom:2px; background:none; border:0; text-align:left; font-weight:570 }
+#envList button:hover { background:#efeff6 }
+#envList button[aria-current] { background:var(--tint); color:var(--violet) }
+#envList button span { color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums }
+#envList button.link { margin-top:8px }
+#envList[inert] { opacity:.65 }
+#envBody h3 { margin:0; font-size:19px; letter-spacing:-.45px }
+#envBody h2 { margin:0 }
+#envBody > .row:first-child { margin:2px 0 18px }
+#envBody .pair { margin-top:12px }
+#envBody label { margin-bottom:10px }
+#envBody label > *,#envBody input:not([type=checkbox]) { font-weight:400; min-width:0; width:100% }
+#envBody label > * { margin-top:6px }
+#envBody textarea,.envVars input { font:12px/1.55 ui-monospace,Menlo,monospace }
+#envBody small,#environmentDialog footer,.envInfo,.envHint { font-size:12px; color:var(--muted) }
+#envBody small + .row { margin-top:18px }
+.envVars .row { margin:8px 0 }
+.envHint,.envTarget { padding:12px; border-radius:9px; background:var(--paper); margin:16px 0; white-space:pre-wrap }
+.envActions { margin-top:20px }
+.envEmpty { margin-top:14px; text-align:center; display:grid; justify-items:center; gap:8px; padding:50px 12%; border:1px dashed #cdc9e2; border-radius:12px; color:var(--muted) }
+.envEmpty strong { font-size:15px; color:var(--ink) }
+.envEmpty svg { width:28px; height:28px; color:var(--violet) }
+.envCard { margin:12px 0; padding:16px 16px 8px; border-radius:12px; border:1px solid var(--line); box-shadow:0 2px 6px #18134206 }
+.envIcon { display:grid; place-items:center; flex:none; width:36px; height:36px; border-radius:10px; color:var(--violet); background:var(--tint) }
+.envIcon.remote { color:#117572; background:#def6f3 }
+.envIdentity { min-width:0; font-size:14px }
+.envIdentity small { margin:1px 0 0; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+.envStatus,#envAccess { font-size:11px; padding:4px 8px; border-radius:10px; color:var(--muted); background:var(--paper); font-weight:620 }
+#envAccess { color:var(--violet); background:var(--tint); flex:none }
+.envCard > .row:last-child { gap:16px; border-top:1px solid var(--line); margin-top:12px; padding-top:8px }
+.envCard button.end { padding:5px 13px }
+.envInfo { margin:14px 0 8px; flex-wrap:wrap; gap:5px }
+.envOK { color:#157352 }
+.envFail,#envBody .danger { color:#a4323c }
+.envCard summary { font-weight:580; cursor:pointer; font-size:12px }
+.envCard code { display:inline-block; white-space:normal; margin:6px 5px 0 0; max-width:100% }
+#envError { padding:10px 24px; background:#fff3dc; color:#804416; font-size:13px }
+
+#mcpSettings { padding:0; border:0 }
+#mcpEnvironment { margin-top:9px }
+#mcpChoices { max-height:180px; overflow:auto; margin-top:6px; padding:0 10px 8px; border:1px solid var(--line); border-radius:9px; background:white }
+#mcpChoices strong { display:block; margin:10px 0 4px; font-size:12px }
+#mcpChoices .serverTarget { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin:0 0 4px }
+#toolsDialog #mcpChoices label { margin:0; border:0; padding:4px 0; font:12px ui-monospace,Menlo,monospace }
+#mcpNote { margin-top:8px }
+#mcpReview h3 { color:var(--violet); margin:8px 0 20px }
+#mcpDialog pre { user-select:text; font:12px/1.55 ui-monospace,Menlo,monospace; overflow-wrap:anywhere; margin:8px 0 16px }
+#mcpStatus { font-weight:600; margin:12px 0 }
+.mcpRequest { margin:12px 0; padding:14px; border-radius:12px; background:var(--paper); border:1px solid var(--line) }
+.mcpRequest code { white-space:normal }
+.mcpHistory { margin-top:10px; font-size:13px }
+.mcpHistory summary { cursor:pointer; color:var(--muted) }
+.mcpHistory pre { margin-top:6px; white-space:pre-wrap; user-select:text }
+.templateChoice { padding:14px 0; border-top:1px solid var(--line) }
+.templateChoice .envIdentity small { white-space:normal }
+#envBody .envTarget { overflow-wrap:anywhere; user-select:text; font-size:12px }

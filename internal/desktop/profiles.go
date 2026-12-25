@@ -15,12 +15,12 @@ import (
 // Profiles belong to private chat, not MCP, dispatch, or vendor configuration.
 // The same capabilities drive the form and the server-side option allowlist.
 type harnessSpec struct {
-	Examples, Efforts []string
-	Verbosity, Budget bool
+	Examples, Efforts      []string
+	Verbosity, Budget, Web bool
 }
 
 var chatHarnesses = map[string]harnessSpec{
-	"codex":  {Examples: []string{"gpt-5.3-codex", "gpt-5.4"}, Efforts: []string{"low", "medium", "high", "xhigh", "max"}, Verbosity: true},
+	"codex":  {Examples: []string{"gpt-5.3-codex", "gpt-5.4"}, Efforts: []string{"low", "medium", "high", "xhigh", "max"}, Verbosity: true, Web: true},
 	"claude": {Examples: []string{"sonnet", "opus", "haiku"}, Efforts: []string{"low", "medium", "high", "xhigh", "max"}, Budget: true},
 	"cursor": {Examples: []string{"auto", "composer-2.5", "gpt-5.3-codex"}, Efforts: []string{"low", "medium", "high", "xhigh"}},
 }

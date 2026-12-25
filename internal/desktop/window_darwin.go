@@ -59,8 +59,14 @@ var catalogJS string
 //go:embed profiles.js
 var profilesJS string
 
+//go:embed gateway.js
+var gatewayJS string
+
 //go:embed conversation.js
 var conversationJS string
+
+//go:embed environments.js
+var environmentsJS string
 
 //go:embed thread-menu.js
 var threadMenuJS string
@@ -85,7 +91,7 @@ func Run(p project.Project, thread string) error {
 	page := strings.NewReplacer(
 		"__NONCE__", rand.Text(), "__CSS__", css,
 		"__MARKED__", "/*!\n"+markedLicense+"*/\n"+markedJS,
-		"__JS__", artifactsJS+"\n"+workspaceJS+"\n"+catalogJS+"\n"+profilesJS+"\n"+conversationJS+"\n"+threadMenuJS+"\n"+js,
+		"__JS__", artifactsJS+"\n"+workspaceJS+"\n"+catalogJS+"\n"+profilesJS+"\n"+gatewayJS+"\n"+conversationJS+"\n"+threadMenuJS+"\n"+environmentsJS+"\n"+js,
 	).Replace(html)
 	body := C.CString(page)
 	defer C.free(unsafe.Pointer(body))

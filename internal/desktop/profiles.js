@@ -87,7 +87,7 @@ function initProfiles() {
     history.value = p.History;
     timeout.value = p.Timeout;
     capabilities(catalog.find(name,paths[name],p.Model));
-    $('profileAccess').textContent = `${harnessNames[name]} · ${name === 'cursor' ? 'Ask mode · Empty workspace' : 'No tools'}`;
+    $('profileAccess').textContent = `${harnessNames[name]} · ${name === 'cursor' ? 'Ask mode · Empty workspace' : spec.Web ? 'Optional live search in Tools' : 'No tools'}`;
     $('profilePath').textContent = literal(paths[name] || 'CLI not found. You can save settings before installing it.');
     error.hidden = true;
     summary();
