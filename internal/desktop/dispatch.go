@@ -234,6 +234,11 @@ func (s *session) stopRun(id string) error {
 }
 
 func (s *session) shutdown() {
+	if j := s.signIn; j != nil {
+		j.cancel()
+		<-j.done
+		s.signIn = nil
+	}
 	if j := s.gateway; j != nil {
 		j.cancel()
 		<-j.done

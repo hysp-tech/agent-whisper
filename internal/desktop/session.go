@@ -4,6 +4,7 @@ package desktop
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,43 +21,52 @@ import (
 // A serial bridge serves one window and one review at a time. Neither the
 // project path nor the original draft is ever accepted from the web view.
 type session struct {
-	project       project.Project
-	initial       string
-	current       *review
-	preview       *dispatchPlan
-	connection    *connectionPreview
-	jobs          map[string]*job
-	catalog       *catalogJob
-	python        *pythonJob
-	discovery     *discoveryJob
-	gateway       *gatewayJob
-	gatewayReview *gatewayReview
-	envVault      environmentVault
-	debug         *chatReports
+	registry                  *sql.DB
+	pickedFolder, folderToken string
+	project                   project.Project
+	initial                   string
+	current                   *review
+	preview                   *dispatchPlan
+	connection                *connectionPreview
+	jobs                      map[string]*job
+	catalog                   *catalogJob
+	python                    *pythonJob
+	discovery                 *discoveryJob
+	signIn                    *signInJob
+	gateway                   *gatewayJob
+	gatewayReview             *gatewayReview
+	envVault                  environmentVault
+	debug                     *chatReports
 }
 
 type request struct {
-	EnvironmentEdit    environmentEdit
-	Action, Thread, To string
-	Client, Mode       string
-	Private            bool
-	Revision           *artifactRevision
-	Panel              *artifactPanel
-	Model, Pin         string
-	Tools              toolPolicy
-	PreviousTools      toolPolicy
-	DefaultTools       toolPolicy
-	SetDefault         bool
-	Profiles           map[string]harnessProfile
-	ProfileVersion     int64
-	Status             string
-	Background         string
-	Revisions          []int64
-	Enabled            bool
-	Plan               sac.WorkflowPlan
-	Settings           sac.ThreadSettings
-	Changes            []project.SubscriptionChange
-	Replace            int64
+	Scope, Destination, NewThread string
+	Workspace                     workspaceSettings
+	WorkspaceVersion              int64
+	IncludeMemory                 bool
+	EnvironmentEdit               environmentEdit
+	Global                        bool
+	Action, Thread, To            string
+	Client, Mode                  string
+	Private                       bool
+	Revision                      *artifactRevision
+	Panel                         *artifactPanel
+	Model, Pin                    string
+	Tools                         toolPolicy
+	PreviousTools                 toolPolicy
+	DefaultTools                  toolPolicy
+	SetDefault                    bool
+	MCPOnly                       bool
+	Profiles                      map[string]harnessProfile
+	ProfileVersion                int64
+	Status                        string
+	Background                    string
+	Revisions                     []int64
+	Enabled                       bool
+	Plan                          sac.WorkflowPlan
+	Settings                      sac.ThreadSettings
+	Changes                       []project.SubscriptionChange
+	Replace                       int64
 	sac.DesktopPage
 	ID, Base                         int64
 	Through                          map[string]int64
@@ -76,6 +86,8 @@ type review struct {
 }
 
 type view struct {
+	WorkspaceID          string
+	Workspaces           []workspaceRecord `json:",omitempty"`
 	Project, Root, Space string
 	sac.Activity
 	ChatAccess   project.Access
@@ -108,6 +120,19 @@ func (s *session) snapshot(ctx context.Context, r request) (view, error) {
 		return view{}, err
 	}
 	v := view{Project: filepath.Base(s.project.Root), Root: s.project.Root, Space: s.project.Space, Activity: snap.Activity, Runs: runs}
+	if s.registry != nil {
+		v.WorkspaceID = s.spaceID()
+		v.Workspaces, err = s.workspaces(ctx)
+		if err != nil {
+			return view{}, err
+		}
+		for i := range v.Workspaces {
+			w := &v.Workspaces[i]
+			if w.ID == v.WorkspaceID {
+				v.Project = w.Name
+			}
+		}
+	}
 	if r.Private {
 		v.Conversation, err = s.conversation(ctx, v.Thread, 0)
 		if err != nil {
@@ -268,12 +293,21 @@ func (s *session) inspect(ctx context.Context, id int64) (review, error) {
 }
 
 func (s *session) handle(ctx context.Context, r request) (any, error) {
+	if s.registry != nil && r.Scope != s.spaceID() && !(r.Action == "snapshot" && r.Scope == "") {
+		return nil, workspaceChanged
+	}
 	switch r.Action {
+	case "readWorkspace", "editWorkspace", "createWorkspace", "switchWorkspace", "transferChat", "searchWorkspace":
+		return s.workspaceAction(ctx, r)
 	case "environmentExample":
 		return s.exampleServer(), nil
 	case "exportEnvironment", "importEnvironment", "previewEnvironment", "environmentTemplates":
 		return s.templateRequest(ctx, r)
-	case "environments", "saveEnvironment", "deleteEnvironment", "saveServer", "deleteServer", "enableServer", "startDiscovery", "readDiscovery", "cancelDiscovery":
+	case "mcpUsage":
+		return s.mcpUsage(ctx)
+	case "setMCPDefaults":
+		return nil, s.setMCPDefaults(ctx, r)
+	case "projectServer", "startSignIn", "readSignIn", "cancelSignIn", "signOut", "environments", "saveEnvironment", "deleteEnvironment", "saveServer", "deleteServer", "enableServer", "startDiscovery", "readDiscovery", "cancelDiscovery":
 		return s.environmentRequest(ctx, r)
 	case "setMuseApp":
 		return nil, s.project.SetMuseApp(r.Enabled)

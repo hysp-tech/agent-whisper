@@ -27,6 +27,7 @@ type discoveryResult struct {
 	Error  string
 }
 type discoveryJob struct {
+	global        bool
 	token, server string
 	version       int64
 	cancel        context.CancelFunc
@@ -53,7 +54,7 @@ func (s *session) startDiscovery(server registeredServer, ref string, version in
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), discoveryTimeout)
-	j := &discoveryJob{rand.Text(), server.ID, version, cancel, make(chan discoveryResult, 1)}
+	j := &discoveryJob{server.global, rand.Text(), server.ID, version, cancel, make(chan discoveryResult, 1)}
 	s.discovery = j
 	go func() {
 		defer cancel()
@@ -80,9 +81,9 @@ func (s *session) cancelDiscovery(token string) error {
 	s.discovery.token = ""
 	return nil
 }
-func (s *session) readDiscovery(token, id string, version int64) (*discoveryResult, error) {
+func (s *session) readDiscovery(token, id string, version int64, global bool) (*discoveryResult, error) {
 	j := s.discovery
-	if j == nil || token == "" || j.token != token || j.server != id || j.version != version {
+	if j == nil || token == "" || j.token != token || j.global != global || j.server != id || j.version != version {
 		return nil, errExpiredTest
 	}
 	select {

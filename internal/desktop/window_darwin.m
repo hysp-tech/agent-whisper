@@ -64,6 +64,25 @@ static NSString *const debugKey = @"GhostPlexDebugFailedChats";
 
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message
             replyHandler:(void (^)(id, NSString *))reply {
+    if (message.frameInfo.mainFrame && [message.name isEqualToString:@"chooseFolder"]) {
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        panel.canChooseFiles = NO;
+        panel.canChooseDirectories = YES;
+        panel.allowsMultipleSelection = NO;
+        panel.message = @"Link a working folder or reopen an existing GhostPlex project";
+        panel.prompt = @"Choose";
+        [panel beginSheetModalForWindow:message.webView.window completionHandler:^(NSModalResponse result) {
+            if (result != NSModalResponseOK) { reply(nil, nil); return; }
+            NSString *path = panel.URL.path;
+            dispatch_async(self.requests, ^{
+                char *token = dashboardFolder(self.session, (char *)path.UTF8String);
+                NSString *key = [NSString stringWithUTF8String:token];
+                free(token);
+                dispatch_async(dispatch_get_main_queue(), ^{ reply(@{@"path":path, @"token":key}, nil); });
+            });
+        }];
+        return;
+    }
     if (message.frameInfo.mainFrame && [message.name isEqualToString:@"saveArtifact"] &&
         [message.body isKindOfClass:NSDictionary.class]) {
         [self saveArtifact:message reply:reply];
@@ -140,7 +159,8 @@ void showDashboard(uintptr_t session, const char *html) {
         config.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
         [config.userContentController addScriptMessageHandlerWithReply:bridge contentWorld:WKContentWorld.pageWorld name:@"ghostplex"];
         [config.userContentController addScriptMessageHandlerWithReply:bridge contentWorld:WKContentWorld.pageWorld name:@"saveArtifact"];
-    NSRect screen = NSScreen.mainScreen.visibleFrame;
+        [config.userContentController addScriptMessageHandlerWithReply:bridge contentWorld:WKContentWorld.pageWorld name:@"chooseFolder"];
+        NSRect screen = NSScreen.mainScreen.visibleFrame;
         NSRect frame = NSMakeRect(0, 0, MIN(1240, screen.size.width - 44), MIN(810, screen.size.height - 72));
         NSWindow *window = [[NSWindow alloc] initWithContentRect:frame
             styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable

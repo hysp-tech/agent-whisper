@@ -70,10 +70,10 @@ function initWorkspace(revise,reviewPython) {
   const panel = $('studio'), divider = $('studioDivider'), area = $('workspace');
   const file = $('studioFile'), version = $('studioVersion'), base = $('diffBase');
   const view = $('studioView'), diff = $('studioDiff'), toggle = $('openStudio');
-  let owner, settings, before, selected, generation = 0;
+  let owner, ownerSpace, settings, before, selected, generation = 0;
   let items = new Map(), groups = [], extras = new Map(), visible = [];
   const pick = key => items.get(key);
-  const persist = () => call('chatPanel',{Thread:owner,Panel:settings}).catch(e=>notify(e.message));
+  const persist = () => call('chatPanel',{Thread:owner,Panel:settings},ownerSpace).catch(e=>notify(e.message));
 
   function addRun(card,a) {
     if (!reviewPython || a.Language !== 'python') return;
@@ -192,7 +192,7 @@ function initWorkspace(revise,reviewPython) {
     let cursor = before;
     try {
       while (cursor > 0) {
-        const page = await call('chatFamily',{Thread:owner,ID:id,Before:cursor});
+        const page = await call('chatFamily',{Thread:owner,ID:id,Before:cursor},ownerSpace);
         if (ticket !== generation || !page?.length) break;
         for (const turn of page) {
           for (const a of collect(turn,false).cards) extras.set(a.key,a);
@@ -228,11 +228,12 @@ function initWorkspace(revise,reviewPython) {
     } catch(e) { notify('Could not save artifact: '+e.message); }
   };
 
-  function sync(threadName,conversation,cards,oldest,follow) {
-    const changed = owner !== threadName;
+  function sync(threadName,conversation,cards,oldest,follow,space) {
+    const changed = owner !== threadName || ownerSpace !== space;
     generation++;
     if (changed) {
       owner = threadName;
+      ownerSpace = space;
       extras.clear();
       show(null);
       settings = {...(conversation.Panel || {Open:false,Width:52})};

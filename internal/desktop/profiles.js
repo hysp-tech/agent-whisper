@@ -122,7 +122,7 @@ function initProfiles() {
       await call('saveProfiles',{Profiles});
       await refresh();
       dialog.close();
-      notify('Harness profiles saved for this project.');
+      notify('Harness profiles saved for this workspace.');
     } catch (e) { issue(e.message); }
     finally {
       saving = $('profileCancel').disabled = $('profileEditor').inert = $('profileTabs').inert = false;

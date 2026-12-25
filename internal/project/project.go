@@ -4,7 +4,6 @@ package project
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,14 +83,7 @@ func storageHome() (string, error) {
 }
 
 func locate(initialize, setup bool) (Project, error) {
-	home, err := storageHome()
-	if err != nil {
-		return Project{}, err
-	}
-	if !filepath.IsAbs(home) {
-		return Project{}, errors.New("GHOSTPLEX_HOME must be absolute")
-	}
-	home, err = physicalPath(filepath.Clean(home))
+	home, err := WorkspaceHome()
 	if err != nil {
 		return Project{}, err
 	}
@@ -109,7 +101,7 @@ func locate(initialize, setup bool) (Project, error) {
 	}
 	var candidate Project
 	for {
-		space := filepath.Join(home, "projects", fmt.Sprintf("%x", sha256.Sum256([]byte(root))))
+		space := projectSpace(home, root)
 		p := Project{Root: root, Space: space, Binary: bin}
 		if candidate.Root == "" {
 			candidate = p

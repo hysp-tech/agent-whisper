@@ -49,9 +49,11 @@ func (s *session) catalogRequest(r request) (any, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		j := &catalogJob{rand.Text(), cancel, make(chan []modelChoice, 1)}
 		s.catalog = j
+		// Cancellation can outlive the current workspace. Keep the original root.
+		worker := session{project: s.project}
 		go func() {
 			defer cancel()
-			j.done <- s.discoverModels(ctx, r.Client, r.Token)
+			j.done <- worker.discoverModels(ctx, r.Client, r.Token)
 		}()
 		return j.id, nil
 	}

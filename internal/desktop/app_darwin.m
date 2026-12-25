@@ -4,25 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-char *chooseProjectFolder(void) {
-    @autoreleasepool {
-        [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-        [NSApp activateIgnoringOtherApps:YES];
-        NSOpenPanel *panel = [NSOpenPanel openPanel];
-        panel.canChooseFiles = NO;
-        panel.canChooseDirectories = YES;
-        panel.allowsMultipleSelection = NO;
-        panel.canCreateDirectories = NO;
-        panel.message = @"Choose a GhostPlex project folder";
-        panel.prompt = @"Open";
-        if ([panel runModal] != NSModalResponseOK || panel.URL.path.length == 0) {
-            return NULL;
-        }
-        return strdup(panel.URL.path.UTF8String);
-    }
-}
-
 void setDockIcon(const void *bytes, int length) {
     if (bytes == NULL || length <= 0) {
         return;
@@ -34,18 +15,5 @@ void setDockIcon(const void *bytes, int length) {
         if (image != nil) {
             NSApp.applicationIconImage = image;
         }
-    }
-}
-
-void showAppAlert(const char *message) {
-    @autoreleasepool {
-        [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-        [NSApp activateIgnoringOtherApps:YES];
-        NSAlert *alert = [[NSAlert alloc] init];
-        alert.messageText = @"GhostPlex";
-        alert.informativeText = [NSString stringWithUTF8String:message ? message : ""];
-        [alert addButtonWithTitle:@"OK"];
-        [alert runModal];
     }
 }

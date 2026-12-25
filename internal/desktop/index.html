@@ -17,21 +17,28 @@
 <nav>
   <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#07141a"/><path d="M8.2 15.2a7.8 7.8 0 0 1 15.6 0V23a1.6 1.6 0 0 1-3.2 0 1.6 1.6 0 0 0-3.2 0 1.6 1.6 0 0 1-3.2 0 1.6 1.6 0 0 0-3.2 0 1.6 1.6 0 0 1-3.2 0Z" fill="#e8fbff"/><rect x="12.1" y="14.2" width="2.1" height="3.6" rx="1.05" fill="#0b3a44"/><rect x="17.8" y="14.2" width="2.1" height="3.6" rx="1.05" fill="#0b3a44"/><path d="M7 10 16 5 25 10" fill="none" stroke="#22d3ee" stroke-width="1.5"/><g fill="#67e8f9"><circle cx="7" cy="10" r="2"/><circle cx="16" cy="5" r="2"/><circle cx="25" cy="10" r="2"/></g></svg>GhostPlex</div>
   <div class="scroll">
-    <div id="project" class="row"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 5Q2 3 4 3h4l2 2h6q2 0 2 2v8q0 2-2 2H4q-2 0-2-2Z"/></svg><strong id="name">Loading project…</strong></div>
+    <h2 id="spaceHeading" class="row">Workspaces<button id="addWorkspace" class="end" aria-label="New workspace" title="New workspace" disabled>＋</button></h2>
+    <div id="spaceList"></div>
+    <div id="spaceThreads">
+      <h2 class="row">Threads<button id="addThread" class="end" title="New thread" aria-label="New thread" disabled>＋</button></h2>
+      <input type="search" id="spaceSearch" placeholder="Search threads & messages" aria-label="Search this workspace" maxlength="120" autocomplete="off">
+      <small id="spaceMatches" role="status" hidden></small>
+      <div id="threads"></div>
+      <details id="archive" hidden><summary id="archiveCount"></summary><div id="archivedThreads"></div></details>
+    </div>
+    <details id="oldSpaces" hidden><summary>Archived workspaces</summary><div id="oldSpaceList"></div></details>
+    <h2 id="spaceTools">Workspace tools</h2>
     <button id="inbox" class="row" disabled><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 11 5 4h10l3 7v5H2zM2 11h5l1 2h4l1-2h5"/></svg>Inbox<span id="unseen" class="end badge"></span></button>
     <button id="reviewResults" hidden></button>
     <button id="board" class="row" disabled><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M6 7v6m4-6v3m4-3v4"/></svg>Workspace board</button>
     <button id="flows" class="row" disabled><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="4" cy="5" r="2.5"/><circle cx="4" cy="15" r="2.5"/><circle cx="16" cy="10" r="2.5"/><path d="M6.5 5H8Q10 5 10 7V13Q10 15 8 15H6.5M10 10H13.5"/></svg>Workflows</button>
     <button id="connections" class="row" disabled><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 12l4-4M6 8l-2 2a4.25 4.25 0 0 0 6 6l2-2M8 6l2-2a4.25 4.25 0 0 1 6 6l-2 2"/></svg>Connections<span id="connectedCount" class="badge end" title="Configured MCP connections"></span></button>
-    <button id="environments" class="row" aria-haspopup="dialog"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m10 2 8 4-8 4-8-4zM2 10l8 4 8-4M2 14l8 4 8-4"/></svg>Environments</button>
+    <button id="environments" class="row" aria-haspopup="dialog"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m10 2 8 4-8 4-8-4zM2 10l8 4 8-4M2 14l8 4 8-4"/></svg>MCP Servers</button>
     <div id="runList" hidden><h2>Latest runs</h2><div id="runs"></div></div>
-    <h2 class="row">Threads<button id="addThread" class="end" title="New thread" aria-label="New thread" disabled>＋</button></h2>
-    <div id="threads"></div>
-    <details id="archive" hidden><summary id="archiveCount"></summary><div id="archivedThreads"></div></details>
     <h2 class="row">Review queue <span id="count" class="badge"></span></h2>
     <div id="queue"></div>
   </div>
-  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local project <span class="end" id="appVersion">v0.32.0</span></footer>
+  <footer class="row"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6 8V6a4 4 0 0 1 8 0v2"/></svg>Local workspace <span class="end" id="appVersion">v0.41.0</span></footer>
 </nav>
 <div id="threadMenu" role="menu" hidden></div>
 <main>
@@ -45,6 +52,10 @@
       <div id="chatTimeline"><button class="link" id="olderChat" hidden>Load earlier messages</button><div id="chatTurns" role="log" aria-label="Conversation with Mira"></div></div>
     </div>
     <div id="chatDock">
+      <div class="row" id="chatWorkspace" hidden>
+        <button class="link" id="chatNotes">Workspace settings</button>
+        <label id="memoryChoice" hidden><input type="checkbox" id="includeMemory"> Include workspace memory in this reply</label>
+      </div>
       <div id="chatBox">
         <div id="chatSwitch" hidden><span id="chatSwitchText"></span> <button class="link" id="chatUndo">Undo</button></div>
         <div class="row" id="chatRevision" hidden><span id="revisionTarget"></span><button class="link end" id="clearRevision">Remove</button></div>
@@ -57,6 +68,7 @@
           </div>
           <input id="chatModel" aria-label="Optional CLI model ID" placeholder="CLI default" maxlength="120" spellcheck="false" autocomplete="off" title="Model ID or alias supported by this CLI. Leave blank for its default.">
           <button class="row" id="chatTools" aria-haspopup="dialog"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.6" ry="8"/><path d="M2 10h16"/></svg><span>Tools</span><svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m1 1 4 4 4-4"/></svg></button>
+          <button id="chatMCP" aria-haspopup="dialog" title="Choose MCP tools for this thread">MCP 0</button>
           <button class="end primary" id="chatSend">Send ↑</button><button class="end danger" id="chatStop" hidden>Stop</button>
         </div>
       </div>
@@ -119,26 +131,67 @@
 </main>
 <aside class="scroll">
   <section><h2>Handoffs</h2><div id="handoffs"></div><div id="pages" class="row pager"></div><small>Only a published acknowledgement changes status.</small></section>
-  <section><h2 class="row">Project agents<button class="link end" id="manageAgents" disabled>Manage</button></h2><div id="agents"></div><small id="setup" hidden>Choose Assign work → Other agent to use a Context Capsule without MCP.</small><small>Settings and last recorded activity, not online status or proof of receipt.</small></section>
+  <section><h2 class="row">Workspace agents<button class="link end" id="manageAgents" disabled>Manage</button></h2><div id="agents"></div><small id="setup" hidden>Choose Assign work → Other agent to use a Context Capsule without MCP.</small><small>Settings and last recorded activity, not online status or proof of receipt.</small></section>
 </aside>
 <template id="envLocal"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="3" width="17" height="14" rx="3"/><path d="m5 7 3 3-3 3m5 0h4"/></svg></template>
 <template id="envRemote"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10h16"/></svg></template>
+<dialog id="spaceDialog" aria-labelledby="spaceTitle">
+  <header class="row"><h1 id="spaceTitle">New workspace</h1></header>
+  <div class="scroll">
+    <label for="spaceName">Workspace name</label>
+    <input id="spaceName" placeholder="e.g. GhostPlex, Writing, Research" maxlength="80" autofocus>
+    <div id="spaceAppearance" class="row"><div id="spaceIcons" role="group" aria-label="Icon"></div><div class="end" id="spaceColors" role="group" aria-label="Color"></div></div>
+    <label for="spaceDescription">Description (optional)</label>
+    <input id="spaceDescription" maxlength="240" placeholder="What are you working on?">
+    <div id="folderActions" class="row"><button id="pickFolder">Choose folder…</button><button id="clearFolder" class="link" hidden>Remove</button></div>
+    <small id="spaceFolder"></small>
+    <details id="spaceDefaults"><summary>Agent defaults & instructions</summary>
+      <div class="pair">
+        <div><label for="spaceHarness">New private chats</label><select id="spaceHarness"><option value="">First available CLI</option><option value="codex">Codex CLI</option><option value="claude">Claude Code</option><option value="cursor">Cursor CLI</option></select></div>
+        <div><label for="spaceRecipient">Assign work to</label><select id="spaceRecipient"><option value="">Choose each time</option></select></div>
+      </div>
+      <small>The recipient is preselected only when connected. Set model defaults in Profiles and tool defaults in MCP Servers.</small>
+      <label for="spaceInstructions">Instructions for every private reply</label>
+      <textarea id="spaceInstructions" rows="3" placeholder="e.g. Use concise examples in Go."></textarea>
+      <small>Sent to the selected CLI with every private message in this workspace. Not published to agents.</small>
+    </details>
+    <details id="spaceNotes"><summary>Workspace memory</summary>
+      <label for="spaceMemory">Notes available across threads</label>
+      <textarea id="spaceMemory" rows="6" placeholder="Keep decisions, preferences or facts here. Leave out secrets."></textarea>
+      <small>Local only until you check “Include workspace memory” for a reply. Only these notes are included, not other chats. Replies may refer to them in future conversation history.</small>
+    </details>
+    <label id="archiveSpaceRow"><input id="archiveSpace" type="checkbox"> Archive workspace</label>
+    <small id="archiveSpaceHelp">Hides it from the list. Doesn’t delete history or disable connected agents.</small>
+  </div>
+  <footer class="row"><small role="alert" id="spaceError"></small><button class="end" id="cancelSpace">Cancel</button><button class="primary" id="saveSpace">Create workspace</button></footer>
+</dialog>
+<dialog id="transferDialog" aria-labelledby="transferTitle">
+  <header class="row"><h1 id="transferTitle"></h1></header>
+  <div class="scroll">
+    <p id="transferScope"></p>
+    <label for="transferSpace">Destination workspace</label><select id="transferSpace"></select>
+    <label for="transferName">New thread ID</label><input id="transferName" spellcheck="false"><small id="transferHint"></small>
+    <p class="note">Only private messages, pinned notes and artifacts transfer. Published posts, handoffs, drafts and connections stay here. The new chat starts with tools off and uses the destination’s instructions and profiles.</p>
+  </div>
+  <footer class="row"><small role="alert" id="transferError"></small><button class="end" id="cancelTransfer">Cancel</button><button class="primary" id="saveTransfer"></button></footer>
+</dialog>
 <dialog id="environmentDialog" aria-labelledby="environmentTitle">
-  <header class="row"><h1 id="environmentTitle">Tool environments</h1><span class="badge">Project only</span><button class="end" id="envClose" aria-label="Close environments">×</button></header>
+  <header class="row"><h1 id="environmentTitle">MCP Servers</h1><span class="badge">Private chat</span><button class="end" id="envClose" aria-label="Close MCP Servers">×</button></header>
   <div id="envLayout">
     <div id="envList" class="scroll"></div>
     <div id="envBody" class="scroll"></div>
   </div>
   <div id="envError" role="alert" hidden></div>
-  <footer class="row"><span id="envAccess">Ask every time</span> Select tested tools in private chat → Tools → Custom. CLI settings stay unchanged.</footer>
+  <footer class="row"><span id="envAccess">Ask every time</span> Registration does not grant access. Choose tools in private chat → MCP.</footer>
 </dialog>
 <dialog id="mcpDialog" aria-labelledby="mcpTitle">
   <header class="row"><h1 id="mcpTitle">Review MCP call</h1><span class="badge">One call</span></header>
   <div class="scroll">
     <div id="mcpReview"></div>
+    <label class="row envHint" id="mcpContinueRow"><input type="checkbox" id="mcpContinue"><span id="mcpContinueLabel"></span></label>
     <p id="mcpStatus" role="status"></p>
     <pre id="mcpOutput" class="envTarget" hidden></pre>
-    <small>Results are untrusted. Only status and timing are saved unless you add the result to your message and send it.</small>
+    <small>Results are untrusted. Only status and timing are saved unless you send the result.</small>
   </div>
   <footer class="row"><button id="mcpClose">Cancel</button><button id="mcpRun" class="primary end">Run once</button><button id="mcpAdd" class="primary end" hidden>Add to message</button></footer>
 </dialog>
@@ -170,15 +223,15 @@
       <div class="row pythonRow"><strong>Local Python</strong><span id="pythonState" class="end"></span><input class="end" type="checkbox" id="toolsPython" aria-label="Local Python"></div>
       <p id="pythonNote"></p>
       <section id="mcpSettings" hidden>
-        <div class="row pythonRow"><strong>MCP environment</strong><span class="end badge" id="mcpCount"></span></div>
-        <select id="mcpEnvironment" aria-label="MCP environment"></select>
-        <div id="mcpChoices" hidden></div>
+        <div class="row pythonRow"><strong>MCP tools</strong><span class="end badge" id="mcpCount"></span></div>
+        <input type="search" id="mcpSearch" aria-label="Search MCP servers and tools" placeholder="Search servers and tools">
+        <div class="mcpChecklist" id="mcpChoices"></div>
         <small id="mcpNote"></small>
       </section>
     </div>
     <small>CLIs have no direct MCP, project file or shell access. Shared handoffs are unchanged.</small>
-    <button id="toolsEnvironments" class="link" aria-haspopup="dialog">Manage MCP environments…</button>
-    <label class="row"><input type="checkbox" id="toolsDefault">Also use for new chats in this project</label>
+    <div class="row"><button id="toolsEnvironments" class="link" aria-haspopup="dialog">Manage MCP Servers…</button><button id="toolsAddMCP" class="link end" aria-haspopup="dialog">＋ Add MCP</button></div>
+    <label class="row"><input type="checkbox" id="toolsDefault">Also use for new chats in this workspace</label>
     <small id="toolsDefaultNote"></small>
     <p role="alert" id="toolsError" hidden></p>
   </div>

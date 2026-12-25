@@ -5,9 +5,8 @@ package desktop
 /*
 #cgo LDFLAGS: -framework Cocoa
 #include <stdlib.h>
-char *chooseProjectFolder(void);
+
 void setDockIcon(const void *bytes, int length);
-void showAppAlert(const char *message);
 */
 import "C"
 
@@ -75,26 +74,12 @@ func locateOrOpen() (project.Project, error) {
 		return project.Locate(false)
 	}
 	if last := recalledProject(); last != "" {
-		if err := os.Chdir(last); err == nil {
-			if p, err := project.Locate(false); err == nil {
-				rememberProject(p.Root)
-				return p, nil
-			}
+		if p, err := project.WorkspaceProject(last, false); err == nil {
+			return p, nil
 		}
 	}
-	chosen := C.chooseProjectFolder()
-	if chosen == nil {
-		return project.Project{}, errors.New("no project folder chosen")
-	}
-	defer C.free(unsafe.Pointer(chosen))
-	if err := os.Chdir(C.GoString(chosen)); err != nil {
-		return project.Project{}, err
-	}
-	p, err := project.Locate(false)
+	p, err := defaultWorkspace()
 	if err != nil {
-		msg := C.CString("No GhostPlex project found in that folder. Run ghostplex init at the project root first.")
-		C.showAppAlert(msg)
-		C.free(unsafe.Pointer(msg))
 		return project.Project{}, err
 	}
 	rememberProject(p.Root)
@@ -102,7 +87,7 @@ func locateOrOpen() (project.Project, error) {
 }
 
 // OpenProject finds the current GhostPlex project. A bare app launch can reopen
-// the last folder or ask for one.
+// the last workspace or create a personal one.
 func OpenProject() (project.Project, error) {
 	return locateOrOpen()
 }

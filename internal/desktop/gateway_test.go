@@ -86,12 +86,11 @@ func TestReviewedMCPAcrossHarnesses(t *testing.T) {
 	s, p, _ := gatewayFixture(t)
 	ctx := t.Context()
 	save := request{Client: "codex", Thread: "main", Tools: p, SetDefault: true}
-	if err := s.saveTools(ctx, save); err == nil {
-		t.Fatal("project default")
-	}
-	save.SetDefault = false
 	if err := s.saveTools(ctx, save); err != nil {
 		t.Fatal(err)
+	}
+	if fresh, err := s.conversation(ctx, "fresh", 0); err != nil || fresh.Tools != p || fresh.DefaultTools != p {
+		t.Fatal("new chat default", fresh, err)
 	}
 	for _, client := range []string{"codex", "claude", "cursor"} {
 		r := chatRequest(t, s, client, "resume main")

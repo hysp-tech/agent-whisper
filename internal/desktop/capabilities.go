@@ -15,7 +15,7 @@ type toolPolicy struct {
 	Mode   string
 	Web    bool
 	Python bool
-	MCP    string `json:",omitempty"` // newline-separated test ticket:tool pairs, one environment
+	MCP    string `json:",omitempty"` // newline-separated test ticket:tool pairs
 }
 
 func (p toolPolicy) valid() bool {
@@ -103,13 +103,13 @@ func policies(ctx context.Context, db policyReader, thread string) (toolPolicy, 
 	if err != nil {
 		return p, def, err
 	}
-	mcp := "'',"
+	mcp := "'','',"
 	if ok {
-		mcp = "coalesce(t.mcp,''),"
+		mcp = "coalesce(t.mcp,''),coalesce(d.mcp,''),"
 	}
 	err = db.QueryRowContext(ctx, `SELECT `+mcp+python+` coalesce(t.mode,''),coalesce(t.web,0),coalesce(d.mode,''),coalesce(d.web,0),
 	 t.thread IS NULL AND NOT EXISTS (SELECT 1 FROM turns WHERE thread=?)
-	 FROM (SELECT 1) LEFT JOIN chat_tools t ON t.thread=? LEFT JOIN chat_tools d ON d.thread=''`, thread, thread).Scan(&p.MCP, &p.Python, &def.Python, &p.Mode, &p.Web, &def.Mode, &def.Web, &inherit)
+	 FROM (SELECT 1) LEFT JOIN chat_tools t ON t.thread=? LEFT JOIN chat_tools d ON d.thread=''`, thread, thread).Scan(&p.MCP, &def.MCP, &p.Python, &def.Python, &p.Mode, &p.Web, &def.Mode, &def.Web, &inherit)
 	if err == nil && (!p.valid() || !def.valid()) {
 		err = errors.New("invalid private chat tool settings")
 	}
@@ -125,9 +125,6 @@ func (s *session) saveTools(ctx context.Context, r request) error {
 	}
 	if err := r.Tools.check(r.Client); err != nil {
 		return err
-	}
-	if r.Tools.MCP != "" && r.SetDefault {
-		return errors.New("MCP tools are for this thread only")
 	}
 	if _, err := s.resolveTools(ctx, r.Tools.MCP); err != nil {
 		return err
@@ -161,7 +158,11 @@ func (s *session) saveTools(ctx context.Context, r request) error {
 		return err
 	}
 	if r.SetDefault {
-		if err = writePolicy(ctx, tx, "", r.Tools); err != nil {
+		defaults := r.Tools
+		if r.MCPOnly {
+			defaults = def.withMCP(r.Tools.MCP)
+		}
+		if err = writePolicy(ctx, tx, "", defaults); err != nil {
 			return err
 		}
 	}

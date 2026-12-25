@@ -32,8 +32,8 @@ function avatar(name) {
   return node;
 }
 const empty = text => el('p', 'empty', text);
-async function call(Action, args = {}) {
-  const raw = await window.webkit.messageHandlers.ghostplex.postMessage(JSON.stringify({Action, ...args}));
+async function call(Action, args = {}, scope = state?.WorkspaceID) {
+  const raw = await window.webkit.messageHandlers.ghostplex.postMessage(JSON.stringify({Action, ...args, Scope:scope}));
   const reply = JSON.parse(raw);
   if (reply.Error) throw new Error(reply.Error);
   return reply.Data;
@@ -978,8 +978,7 @@ function render(v) {
   $('markAll').hidden = true;
   $('manageAgents').disabled = $('connections').disabled = false;
   $('connectedCount').textContent = clients(v).filter(c => c.connected).length;
-  $('name').textContent = literal(v.Project);
-  $('project').title = literal(v.Root);
+  spaces.renderList(v);
   renderRuns(v);
   const threadLabel = v.Threads.find(t => t.Name === v.Thread)?.DisplayName;
   $('title').textContent = flows ? 'Workflows' : board ? 'Workspace board' : inbox ? 'Inbox' :
@@ -991,6 +990,7 @@ function render(v) {
   $('setup').hidden = !!v.Agents?.some(a => a.CanAssign);
   $('assign').title = 'Draft a targeted handoff';
   renderThreads(v,!inbox && !wide);
+  spaces.filterThreads();
   $('count').textContent = v.Pending;
   $('queue').replaceChildren(...(v.Drafts || []).map(d => {
     const b = button(null, () => openDraft(d.ID));
@@ -1086,6 +1086,9 @@ async function refresh(reset = false) {
       {HandoffRev:exchange,Before:historyPages.at(-1),HandoffsBefore:handoffPages.at(-1)};
     const v = await call('snapshot', {Thread:thread,Private:page === 'chat',...params});
     if (id !== sequence) return;
+    if (!state && page==='thread' && activeWorkspace(v)?.Folder === '') {
+      page = 'chat'; thread = v.Thread; return refresh(true);
+    }
     if (reset || JSON.stringify(v) !== JSON.stringify(state)) {
       const switched = state?.Inbox.Filter !== v.Inbox.Filter || (page === 'thread' && state?.Thread !== v.Thread);
       // Anchor a reader on their current entry when new posts arrive above it.
@@ -1112,7 +1115,7 @@ async function refresh(reset = false) {
     if (id !== sequence) return;
     $('sync').textContent = 'Retrying';
     $('sync').className = 'end';
-    $('error').textContent = 'Could not refresh the project. Check ghostplex doctor. ' + literal(e.message);
+    $('error').textContent = 'Could not refresh the workspace. Check ghostplex doctor. ' + literal(e.message);
     $('error').hidden = false;
   } finally { if (id === sequence) polling = false; }
 }
@@ -1422,9 +1425,10 @@ function compose({to,thread,reference = '',workflow,replace,lockRecipient,slug,t
     $('recipient').add(new Option('Other agent · Context Capsule',':capsule'));
     if (!Agents.some(a => a.CanAssign)) $('recipient').value = ':capsule';
   }
-  const preferred = to || (Board && !reference && $('boardAgent').value);
+  const explicit = to || (Board && !reference && $('boardAgent').value);
+  const preferred = explicit || activeWorkspace(state)?.Recipient;
   if (Agents.some(a => a.CanAssign && a.Name === preferred)) $('recipient').value = preferred;
-  else if (!workflow && preferred) {
+  else if (!workflow && explicit) {
     $('recipient').value = ':capsule';
     $('capsuleAgent').value = preferred;
   }
@@ -1611,6 +1615,7 @@ $('discard').onclick = () => mode('discard');
 $('next').onclick = e => { if (e.detail <= 1) act({edit:'preview',approve:'publish',discard:'discard'}[phase]); };
 $('text').oninput = updateControls;
 const chat = initConversation();
+const spaces = initWorkspaces();
 initEnvironments();
 refresh();
 setInterval(() => { if (!polling && !busy && $('threadMenu').hidden && !document.querySelector('dialog[open]') && !document.hidden) refresh(); },2000);

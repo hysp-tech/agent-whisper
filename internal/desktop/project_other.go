@@ -9,3 +9,5 @@ func OpenProject() (project.Project, error) {
 }
 
 func applyDockIcon() {}
+
+func rememberProject(string) {}

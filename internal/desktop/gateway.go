@@ -43,7 +43,7 @@ func (s *session) resolveTools(ctx context.Context, selection string) ([]gateway
 	}
 	defer db.Close()
 	var selected []gatewayTool
-	var environment string
+	var global *registry
 	for _, pair := range pairs {
 		ticket, name, ok := strings.Cut(pair, ":")
 		if !ok || ticket == "" || !advertisedName.MatchString(name) {
@@ -53,20 +53,30 @@ func (s *session) resolveTools(ctx context.Context, selection string) ([]gateway
 			return nil, errors.New("Choose only one server for each MCP tool name.")
 		}
 		var found bool
-		for _, e := range v.Environments {
-			if environment != "" && e.ID != environment {
-				continue
+		isGlobal := strings.HasPrefix(ticket, "g/")
+		catalog := &v
+		if isGlobal {
+			if global == nil {
+				other, shared, err := openRegistry(ctx, s.registrySpace(true))
+				if err != nil {
+					return nil, err
+				}
+				other.Close()
+				global = &shared
 			}
+			catalog = global
+		}
+		for _, e := range catalog.Environments {
 			for _, srv := range e.Servers {
+				srv.global = isGlobal
 				last := srv.Last
-				if !srv.Enabled || last == nil || last.Error != "" || last.Ticket != ticket || last.Inputs[name] == nil || !slices.Contains(last.Tools, name) {
+				if !srv.Enabled || last == nil || last.Error != "" || last.Ticket == "" || srv.selectionTicket(v.Overrides) != ticket || last.Inputs[name] == nil || !slices.Contains(last.Tools, name) {
 					continue
 				}
 				if found || srv.validate() != nil {
 					return nil, errSelection
 				}
-				selected = append(selected, gatewayTool{name, last.Inputs[name], srv, v.Refs[srv.ID]})
-				environment = e.ID
+				selected = append(selected, gatewayTool{name, last.Inputs[name], srv, catalog.Refs[srv.ID]})
 				found = true
 			}
 		}

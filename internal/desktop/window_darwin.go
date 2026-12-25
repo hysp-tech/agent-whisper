@@ -11,6 +11,7 @@ void showDashboard(uintptr_t session, const char *html);
 import "C"
 
 import (
+	"context"
 	"crypto/rand"
 	_ "embed"
 	"errors"
@@ -37,6 +38,9 @@ var html string
 
 //go:embed style.css
 var css string
+
+//go:embed workspaces.js
+var workspacesJS string
 
 //go:embed app.js
 var js string
@@ -85,13 +89,17 @@ func Run(p project.Project, thread string) error {
 		return errors.New("invalid thread")
 	}
 	s := &session{project: p, initial: thread}
+	if err := s.startRegistry(context.Background()); err != nil {
+		return err
+	}
+	defer s.registry.Close()
 	defer s.shutdown()
 	h := cgo.NewHandle(s)
 	defer h.Delete()
 	page := strings.NewReplacer(
 		"__NONCE__", rand.Text(), "__CSS__", css,
 		"__MARKED__", "/*!\n"+markedLicense+"*/\n"+markedJS,
-		"__JS__", artifactsJS+"\n"+workspaceJS+"\n"+catalogJS+"\n"+profilesJS+"\n"+gatewayJS+"\n"+conversationJS+"\n"+threadMenuJS+"\n"+environmentsJS+"\n"+js,
+		"__JS__", artifactsJS+"\n"+workspaceJS+"\n"+catalogJS+"\n"+profilesJS+"\n"+gatewayJS+"\n"+conversationJS+"\n"+threadMenuJS+"\n"+environmentsJS+"\n"+workspacesJS+"\n"+js,
 	).Replace(html)
 	body := C.CString(page)
 	defer C.free(unsafe.Pointer(body))
@@ -110,4 +118,11 @@ func dashboardDebug(h C.uintptr_t, enabled C.int) {
 //export dashboardRequest
 func dashboardRequest(h C.uintptr_t, request *C.char) *C.char {
 	return C.CString(cgo.Handle(h).Value().(*session).respond(C.GoString(request)))
+}
+
+//export dashboardFolder
+func dashboardFolder(h C.uintptr_t, path *C.char) *C.char {
+	s := cgo.Handle(h).Value().(*session)
+	s.pickedFolder, s.folderToken = C.GoString(path), rand.Text()
+	return C.CString(s.folderToken)
 }

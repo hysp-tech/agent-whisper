@@ -50,6 +50,10 @@ function initThreadMenu() {
     if (t.Head > t.Seen) item('Mark seen through r'+t.Head,'m3 10 4 4L17 4',
       () => mark('seen',{Through:{[name]:t.Head}},`Marked ${tag} seen through r${t.Head}.`));
     item('Rename & settings…','M3 13 14 2l4 4L7 17H3zM11 5l4 4',() => threadDialog('editThread',target));
+    if (state.WorkspaceID) {
+      item('Duplicate private chat…','M7 7h10v10H7zM4 13H2V2h11v2',()=>spaces.transfer(t,'copy'));
+      item('Move private chat…','M2 10h15m-6-6 6 6-6 6',()=>spaces.transfer(t,'move'));
+    }
     item('Copy thread ID','M7 7h10v10H7zM4 13H2V2h11v2',() => {
       const copied = copyText(document.body,name);
       more.focus({preventScroll:true});

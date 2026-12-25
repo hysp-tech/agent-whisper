@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -32,6 +33,42 @@ func (s *session) environmentTemplates() []environmentDocument {
 		{templateFormat, "Local development", []serverConfig{{Name: "Local server", Transport: "stdio", Target: "/absolute/path/to/server", Args: []string{"--stdio"}, Keys: []string{"SERVICE_TOKEN"}}}},
 	}
 }
+
+// Only a narrow, value-free subset of common MCP JSON is portable. In
+// particular, reject env, headers, extensions and relative shell commands.
+func parseServerMap(text string) (environmentDocument, error) {
+	var source struct {
+		Servers map[string]struct {
+			URL, Command, Type string
+			Args               []string
+		} `json:"mcpServers"`
+	}
+	d := json.NewDecoder(strings.NewReader(text))
+	d.DisallowUnknownFields()
+	var doc environmentDocument
+	if d.Decode(&source) != nil || d.Decode(new(any)) != io.EOF || len(source.Servers) == 0 || len(source.Servers) > 32 {
+		return doc, errors.New("Expected ghostplex.environment.v1 or mcpServers with url or command and args. Remove credentials, headers, env and other fields.")
+	}
+	doc.Name = "Imported"
+	doc.Format = templateFormat
+	for _, name := range slices.Sorted(maps.Keys(source.Servers)) {
+		entry := source.Servers[name]
+		server := serverConfig{Name: name, Args: entry.Args}
+		switch {
+		case entry.URL != "" && entry.Command == "" && (entry.Type == "" || entry.Type == "http" || entry.Type == "streamable-http"):
+			server.Transport = "https"
+			server.Target = entry.URL
+		case entry.Command != "" && entry.URL == "" && (entry.Type == "" || entry.Type == "stdio"):
+			server.Transport = "stdio"
+			server.Target = entry.Command
+		default:
+			return doc, errors.New("Use one HTTPS url or one absolute command per MCP server.")
+		}
+		doc.Servers = append(doc.Servers, server)
+	}
+	return doc, nil
+}
+
 func parseEnvironment(text *string) (environmentDocument, error) {
 	var doc environmentDocument
 	if text == nil || len(*text) > templateLimit {
@@ -40,7 +77,11 @@ func parseEnvironment(text *string) (environmentDocument, error) {
 	d := json.NewDecoder(strings.NewReader(*text))
 	d.DisallowUnknownFields()
 	if d.Decode(&doc) != nil || d.Decode(new(any)) != io.EOF || doc.Format != templateFormat || !validSettingName(doc.Name) || doc.Servers == nil || len(doc.Servers) > 32 {
-		return doc, errors.New("Expected ghostplex.environment.v1 with a name and up to 32 servers. Do not include values, permissions or other fields.")
+		var err error
+		doc, err = parseServerMap(*text)
+		if err != nil {
+			return doc, err
+		}
 	}
 	for i, c := range doc.Servers {
 		if err := c.validate(); err != nil {
@@ -59,7 +100,7 @@ func (s *session) templateRequest(ctx context.Context, r request) (any, error) {
 	if r.Action == "previewEnvironment" {
 		return parseEnvironment(r.Text)
 	}
-	db, v, err := openRegistry(ctx, s.project.Space)
+	db, v, err := openRegistry(ctx, s.registrySpace(r.Global))
 	if err != nil {
 		return nil, err
 	}

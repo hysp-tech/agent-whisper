@@ -15,9 +15,7 @@ function initTools() {
   function updateSave() {
     const count = mcp.value() ? mcp.value().split('\n').length : 0;
     $('mcpCount').textContent = count ? `${count} · Ask every time` : 'Off';
-    project.disabled = count > 0;
-    $('toolsDefaultNote').textContent = count ? 'MCP tools apply only to this thread.' : project.title;
-    if (count) project.checked = false;
+    $('toolsDefaultNote').textContent = project.title;
     project.onchange();
     save.disabled = saving || (web.checked && !supported) || (python.checked && !available) || mcp.loading();
   }
@@ -49,7 +47,9 @@ function initTools() {
   project.onchange = () => { save.textContent = project.checked ? 'Apply & set default' : 'Apply to thread'; };
   $('toolsCancel').onclick = () => dialog.close();
   dialog.oncancel = e => { if (saving) e.preventDefault(); };
-  return (v,source,enablePython = false) => {
+  return (v,source,enablePython = false,quick = false) => {
+    dialog.classList.toggle('mcpOnly',quick);
+    $('toolsTitle').textContent = quick ? 'Thread MCP tools' : 'Mira’s tools';
     const Client = source.client, c = v.Conversation, PreviousTools = c.Tools || chatOnly, DefaultTools = c.DefaultTools || chatOnly;
     available = !!c.PythonAvailable;
     supported = !!c.Harnesses?.[Client]?.Web && !!c.Paths[Client];
@@ -62,14 +62,23 @@ function initTools() {
     web.checked = PreviousTools.Web;
     python.checked = !!PreviousTools.Python || (available && enablePython);
     mcp.reset(PreviousTools.MCP);
-    select(enablePython ? 'custom' : PreviousTools.Mode);
+    select(enablePython || quick ? 'custom' : PreviousTools.Mode);
+    if (quick) {
+      web.checked = PreviousTools.Web;
+      updateSave();
+      if (web.checked && !supported || python.checked && !available) {
+        $('toolsError').textContent = 'Resolve unavailable web or Python settings in Tools first.';
+        $('toolsError').hidden = false;
+      }
+    }
     save.onclick = async () => {
       if (save.disabled || saving) return;
       const Tools = {Mode:mode,Web:web.checked,Python:python.checked};
       if (mcp.value()) Tools.MCP = mcp.value();
+      else if (quick) Tools.Mode = Tools.Python ? 'custom' : Tools.Web ? 'research' : '';
       saving = save.disabled = $('toolsCancel').disabled = true;
       try {
-        await call('saveTools',{Thread:v.Thread,Client,Tools,PreviousTools,SetDefault:project.checked,DefaultTools});
+        await call('saveTools',{Thread:v.Thread,Client,Tools,PreviousTools,SetDefault:project.checked,MCPOnly:quick,DefaultTools});
         source.tools = Tools;
         dialog.close();
         await refresh();
@@ -85,12 +94,13 @@ function initTools() {
 }
 
 // One composer per thread. Unsent text stays in this window and survives
-// navigation and route changes. Only Send invokes a provider.
+// navigation and route changes. A reviewed MCP continuation can send one follow-up.
 function initConversation() {
   const names = harnessNames;
   const routes = {codex:$('chatCodex'),claude:$('chatClaude'),cursor:$('chatCursor')};
   const input = $('chatInput'), model = $('chatModel'), scroll = $('chatScroll');
   const dialog = $('chatDialog'), drafts = new Map();
+  const draftKey = (id,name) => `${id || ''}/${name}`;
   let current, draft, sending = false, older = [], more = false, loading = false;
 
   function addResult(text) {
@@ -100,7 +110,24 @@ function initConversation() {
     controls();
     return true;
   }
-  const reviewMCP = initGateway(addResult);
+  // Freeze the reviewed route. Never include an unsent message, edited pin or
+  // revision. chatSend also checks the turn, profile, executable and policy.
+  const reviewMCP = initGateway(addResult,t => {
+    const args = request();
+    if (sending || !sameTools(args.Tools,current.Conversation.Tools || chatOnly) || args.Base !== t.ID || args.Client !== t.Harness || !args.Token ||
+        args.Text || args.Revision || args.IncludeMemory || draft.pinEdited || (args.Model || profile().Model || '') !== (t.Model || '')) return null;
+    return async text => {
+      if (sending || page !== 'chat' || thread !== args.Thread || draft.pinEdited ||
+          JSON.stringify(args) !== JSON.stringify(request())) throw Error('Chat settings changed.');
+      const source = draft;
+      sending = true;
+      try {
+        await call('chatSend',{...args,Text:text});
+        delete source.models[args.Client];
+        if (source === draft && args.ProfileVersion) model.value = '';
+      } finally { sending = false; }
+    };
+  });
   const runPython = initPython(addResult, (id,event) => {
     // Loaded history is outside the regular live snapshot.
     const turn = older.find(t => t.ID === id);
@@ -115,6 +142,7 @@ function initConversation() {
   });
   const profiles = initProfiles(), tools = initTools();
   $('chatTools').onclick = () => tools(current,draft);
+  $('chatMCP').onclick = () => tools(current,draft,false,true);
   $('chatProfiles').onclick = () => profiles(current,draft.client);
   const profile = () => current.Conversation.Profiles?.[draft.client] || {};
   // Only unsent overrides belong to the draft. Unconfigured harnesses retain
@@ -172,7 +200,7 @@ function initConversation() {
     if (available) {
       try {
         const text = await call('chatDebug',{Thread:v.Thread,ID:id});
-        if (request !== debugRequest || current.Thread !== v.Thread || page !== 'chat' || debug.open) return;
+        if (request !== debugRequest || current.WorkspaceID !== v.WorkspaceID || current.Thread !== v.Thread || page !== 'chat' || debug.open) return;
         report.textContent = `GhostPlex ${$('appVersion').textContent}\n${text}`;
       } catch(e) { return notify(e.message); }
     }
@@ -193,23 +221,30 @@ function initConversation() {
   const latest = v => v?.Conversation?.Turns?.at(-1);
   function render(v) {
     const c = v.Conversation, last = latest(v);
-    const changed = current?.Thread !== v.Thread || !state?.Conversation;
+    const changed = current?.WorkspaceID !== v.WorkspaceID || current?.Thread !== v.Thread || !state?.Conversation;
+    const w = activeWorkspace(v);
+    if (changed || w?.Version !== activeWorkspace(current)?.Version) $('includeMemory').checked = false;
+    $('chatWorkspace').hidden = !w?.Memory && !w?.Instructions;
+    $('memoryChoice').hidden = !w?.Memory;
+    $('chatNotes').textContent = w?.Instructions ? 'Workspace instructions on' : 'Review notes';
     $('chatMode').textContent = c.DebugTurns ? 'Private · Debug on' : 'Private chat';
     const debugChanged = JSON.stringify(c.DebugTurns) !== JSON.stringify(current?.Conversation?.DebugTurns);
     const mcpEvent = t => t?.Activity?.find(e => e.Kind.startsWith('mcp-'))?.Kind;
     const updated = changed || debugChanged || mcpEvent(last) !== mcpEvent(latest(current)) || c.PendingMCP !== current?.Conversation?.PendingMCP || last?.ID !== latest(current)?.ID || last?.State !== latest(current)?.State;
     const previous = current?.Conversation?.Turns || [];
+    const newDefault = w?.Harness !== activeWorkspace(current)?.Harness;
     current = v;
     if (changed) {
       older = [];
-      draft = drafts.get(v.Thread);
+      draft = drafts.get(draftKey(v.WorkspaceID,v.Thread));
       if (!draft) {
-        draft = {client:last?.Harness || Object.keys(routes).find(name => c.Paths[name]) || 'codex',
+        draft = {client:last?.Harness || w?.Harness || Object.keys(routes).find(name => c.Paths[name]) || 'codex',
           models:{},pin:c.Pin,text:'',tools:c.Tools || chatOnly};
-        drafts.set(v.Thread,draft);
+        drafts.set(draftKey(v.WorkspaceID,v.Thread),draft);
       }
       input.value = draft.text;
     }
+    if (newDefault && !last && !draft.text && !draft.pinEdited && !draft.manual) draft.client = w?.Harness || Object.keys(routes).find(name => c.Paths[name]) || 'codex';
     // Never silently expand access for an unsent message during a poll.
     if (!draft.text && !draft.revision && !draft.pinEdited) draft.tools = c.Tools || chatOnly;
     syncModel();
@@ -308,6 +343,7 @@ function initConversation() {
         const excerpt = `Mira via ${names[t.Harness]} · private chat #${current.Thread}\n${t.Answer}`;
         body.append(button('Draft shared post…',() => threadDialog('post',current,excerpt),'link'),
           button('Turn into handoff…',() => compose({thread:current.Thread,text:excerpt}),'link'));
+        if (current.WorkspaceID) body.append(button('Save to memory…',()=>spaces.edit(activeWorkspace(current),excerpt),'link'));
       } else if (t.State === 'running') {
         body.append(el('p','empty','Waiting for Mira…'));
       } else {
@@ -334,7 +370,7 @@ function initConversation() {
       if (t.Revision) question.prepend(el('small','','Revision · '+t.Revision.Language));
       turns.append(question,item);
     }
-    studio.sync(current.Thread,current.Conversation,cards,more && history[0]?.ID,follow);
+    studio.sync(current.Thread,current.Conversation,cards,more && history[0]?.ID,follow,current.WorkspaceID);
   }
   $('olderChat').onclick = async () => {
     if (loading) return;
@@ -358,7 +394,7 @@ function initConversation() {
     const p = profile(), included = p.History < 0 ? 0 : Math.min(c.Included,p.History || c.Included);
     const overrides = profileSummary(p);
     model.placeholder = p.Model || 'CLI default';
-    model.title = p.Version ? `Override for one reply. Blank uses ${model.placeholder}.` : 'Model ID or alias for this thread. Set project defaults in Profiles.';
+    model.title = p.Version ? `Override for one reply. Blank uses ${model.placeholder}.` : 'Model ID or alias for this thread. Set workspace defaults in Profiles.';
     model.setAttribute('aria-label',model.title);
     $('chatProfiles').disabled = sending;
     const running = last?.State === 'running';
@@ -371,6 +407,7 @@ function initConversation() {
       b.setAttribute('aria-label',names[name] + (c.Paths[name] ? '' : ' · Not installed'));
       b.setAttribute('aria-pressed',name === client);
     }
+    $('includeMemory').disabled = sending;
     input.disabled = model.disabled = $('editPin').disabled = sending;
     $('editPin').textContent = draft.pin ? 'Pinned · ' + literal(draft.pin) : 'Pin a note';
     $('revise').disabled = $('clearRevision').disabled = sending;
@@ -392,7 +429,9 @@ function initConversation() {
     }
     const toolsButton = $('chatTools');
     $('chatPreview').disabled = running || sending || unsupported || missingPython || !sameTools(draft.tools,policy);
-    toolsButton.disabled = sending;
+    toolsButton.disabled = $('chatMCP').disabled = sending;
+    $('chatMCP').textContent = 'MCP ' + (policy.MCP ? policy.MCP.split('\n').length : 0);
+    $('chatMCP').classList.toggle('web',!!policy.MCP);
     toolsButton.querySelector('span').textContent = policy.Mode === 'custom' ? 'Custom' : policy.Web ? 'Research' : 'Tools';
     toolsButton.classList.toggle('web',policy.Web || !!policy.Python || !!policy.MCP);
     toolsButton.title = `Tools · ${toolLabel(policy)}`;
@@ -425,6 +464,7 @@ function initConversation() {
   for (const [name,b] of Object.entries(routes)) {
     b.prepend(avatar(name));
     b.onclick = () => {
+      draft.manual = true;
       draft.client = name;
       syncModel();
       controls();
@@ -434,7 +474,8 @@ function initConversation() {
   input.oninput = () => { draft.text = input.value; controls(); };
   model.oninput = () => { draft.models[draft.client] = model.value; controls(); };
   function request() {
-    return {Thread:current.Thread,Base:latest(current)?.ID || 0,Client:draft.client,ProfileVersion:profile().Version || 0,Model:model.value.trim(),
+    return {WorkspaceVersion:activeWorkspace(current)?.Version || 0,IncludeMemory:$('includeMemory').checked,
+      Thread:current.Thread,Base:latest(current)?.ID || 0,Client:draft.client,ProfileVersion:profile().Version || 0,Model:model.value.trim(),
       Tools:draft.tools,Revision:draft.revision,Pin:draft.pin,Text:input.value,Token:current.Conversation.Paths[draft.client]};
   }
   $('chatSend').onclick = async () => {
@@ -445,6 +486,7 @@ function initConversation() {
     try {
       const args = request();
       await call('chatSend',args);
+      if (source === draft) $('includeMemory').checked = false;
       if (source.revision) source.pending = args.Base;
       source.revision = undefined;
       source.text = '';
@@ -475,10 +517,10 @@ function initConversation() {
   }
   $('editPin').onclick = () => details(true);
   $('chatPreview').onclick = async () => {
-    const args = request();
+    const args = request(), space = current.WorkspaceID;
     try {
       const prompt = await call('chatPreview',args);
-      if (page !== 'chat' || JSON.stringify(args) !== JSON.stringify(request())) return;
+      if (page !== 'chat' || current.WorkspaceID !== space || JSON.stringify(args) !== JSON.stringify(request())) return;
       $('chatPath').textContent = literal([args.Token || 'CLI unavailable',args.Model || profile().Model || 'CLI default',profileSummary(profile()),toolLabel(args.Tools)].filter(Boolean).join(' · '));
       $('chatPrompt').textContent = literal(prompt);
       details(false);
@@ -491,14 +533,19 @@ function initConversation() {
       return;
     }
     draft.pin = $('chatPin').value.trim();
-    draft.pinEdited = true;
+    draft.pinEdited = draft.pin !== (current.Conversation.Pin || '');
     controls();
     dialog.close();
   };
   $('chatPin').oninput = () => $('chatPin').setCustomValidity('');
   $('chatClose').onclick = () => dialog.close();
   dialog.onclose = () => { $('chatPin').value = $('chatPrompt').textContent = ''; };
-  return {open,render};
+  return {open,render,sending:()=>sending,
+    forget:(id,name)=>drafts.delete(draftKey(id,name)),
+    hasDraft(id,name) {
+      const d = drafts.get(draftKey(id,name));
+      return !!(d?.text || d?.revision || d?.pinEdited);
+    }};
 }
 
 const pythonStates = {completed:'Completed',failed:'Failed',cancelled:'Stopped',limit:'Resource limit reached',

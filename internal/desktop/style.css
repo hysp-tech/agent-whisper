@@ -12,9 +12,8 @@ aside { border-left:1px solid var(--line) }
 .brand { font-size:17px; font-weight:680; letter-spacing:-.65px; padding:0 18px }
 nav .scroll { padding:18px 12px }
 nav footer { padding:16px 20px; border-top:1px solid var(--line); font-size:12px; color:var(--muted) }
-#project { padding:10px; background:white; border:1px solid var(--line); border-radius:9px; font-size:13px; box-shadow:0 1px 2px #1f164009 }
 svg { flex:none }
-#name,h1 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+h1 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 h1,h2,p,pre { margin:0 }
 h1 { font-weight:660; font-size:20px; letter-spacing:-.55px }
 h2 { font-size:11px; letter-spacing:1.2px; text-transform:uppercase; font-weight:650; color:var(--muted) }
@@ -30,7 +29,7 @@ nav button,.handoff { width:100%; background:none; border:0; padding:9px 10px; t
 nav button:hover { background:#ededf5 }
 nav button[aria-current] { background:var(--tint); color:var(--violet); font-weight:640 }
 #inbox,#board { min-height:39px; font-weight:620 }
-#inbox { margin-top:16px }
+#inbox { margin-top:4px }
 #reviewResults { color:var(--violet); font-size:12px; padding:4px 10px 5px 37px }
 #unseen { background:var(--violet); color:white; padding:4px 7px; border-radius:10px }
 .unread::after { content:''; background:var(--violet); flex:none; width:7px; height:7px; border-radius:50% }
@@ -277,8 +276,8 @@ dialog footer { flex:none; padding:14px 24px; border-top:1px solid var(--line) }
 @media(max-width:1160px) { .inspecting #flowView { display:none } }
 
 /* Thread navigation and local controls */
-#addThread { width:26px; height:26px; text-align:center; padding:0; margin:0; color:var(--violet); background:var(--tint); font-size:17px }
-#addThread:hover { color:white; background:var(--violet) }
+#addWorkspace,#addThread { width:26px; height:26px; text-align:center; padding:0; margin:0; color:var(--violet); background:var(--tint); font-size:17px }
+#addWorkspace:hover,#addThread:hover { color:white; background:var(--violet) }
 .threadRow { position:relative; border-radius:8px; margin-bottom:2px }
 .threadRow button { margin:0 }
 .threadRow .row { gap:7px; min-height:39px }
@@ -515,11 +514,11 @@ body:not(.chatting) :is(#studio,#studioDivider) { display:none }
   body.chatting:has(.split) { grid-template-columns:minmax(0,1fr) }
   body.chatting:has(.split) nav { display:none }
 }
-@container (max-width:680px) {
+@container (max-width:760px) {
   #chatRoutes .suffix { display:none }
   #chatModel { flex:1; min-width:75px }
 }
-@container (max-width:565px) {
+@container (max-width:625px) {
   #chatRoutes button>span:not(.avatar) { display:none }
 }
 @container (max-width:430px) {
@@ -617,7 +616,7 @@ body:not(.chatting) :is(#studio,#studioDivider) { display:none }
 .toolTimeline li.warning::before { background:#bf5360 }
 .toolTimeline .end { font-variant-numeric:tabular-nums }
 
-/* Project-local MCP registry, distinct from external agent connections. */
+/* MCP registry, distinct from external agent connections. */
 #environments { min-height:39px; font-weight:620 }
 #environmentDialog { width:min(840px,94vw); height:min(650px,90vh) }
 #environmentDialog header { justify-content:flex-start }
@@ -636,8 +635,10 @@ body:not(.chatting) :is(#studio,#studioDivider) { display:none }
 #envBody > .row:first-child { margin:2px 0 18px }
 #envBody .pair { margin-top:12px }
 #envBody label { margin-bottom:10px }
-#envBody label > *,#envBody input:not([type=checkbox]) { font-weight:400; min-width:0; width:100% }
-#envBody label > * { margin-top:6px }
+#envBody label:not(.row) > *,#envBody input:not([type=checkbox]) { font-weight:400; min-width:0; width:100% }
+#envBody label:not(.row) > * { margin-top:6px }
+#envBody .mcpGroup label { margin:0 }
+.envStatus { flex:none; white-space:nowrap }
 #envBody textarea,.envVars input { font:12px/1.55 ui-monospace,Menlo,monospace }
 #envBody small,#environmentDialog footer,.envInfo,.envHint { font-size:12px; color:var(--muted) }
 #envBody small + .row { margin-top:18px }
@@ -664,7 +665,6 @@ body:not(.chatting) :is(#studio,#studioDivider) { display:none }
 #envError { padding:10px 24px; background:#fff3dc; color:#804416; font-size:13px }
 
 #mcpSettings { padding:0; border:0 }
-#mcpEnvironment { margin-top:9px }
 #mcpChoices { max-height:180px; overflow:auto; margin-top:6px; padding:0 10px 8px; border:1px solid var(--line); border-radius:9px; background:white }
 #mcpChoices strong { display:block; margin:10px 0 4px; font-size:12px }
 #mcpChoices .serverTarget { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin:0 0 4px }
@@ -681,3 +681,60 @@ body:not(.chatting) :is(#studio,#studioDivider) { display:none }
 .templateChoice { padding:14px 0; border-top:1px solid var(--line) }
 .templateChoice .envIdentity small { white-space:normal }
 #envBody .envTarget { overflow-wrap:anywhere; user-select:text; font-size:12px }
+
+/* Outbound MCP library and shared project/thread checklist. */
+#chatMCP { padding:7px 9px; font-size:12px; white-space:nowrap }
+#chatMCP.web { color:var(--violet); background:var(--tint); border-color:#d6ccff }
+#toolsDialog.mcpOnly :is(#toolModes,#toolAccess > :not(#mcpSettings)) { display:none }
+#toolsDialog.mcpOnly #toolAccess { margin-top:12px }
+#toolsDialog.mcpOnly #mcpSettings .pythonRow { margin:0; padding:0; border:0 }
+#toolsDialog.mcpOnly #mcpChoices { max-height:38vh }
+#toolsDialog #mcpSearch { margin-top:9px; width:100%; cursor:text }
+#envList .envSection { margin-top:20px }
+#envBody .envCard > .row:last-child { flex-wrap:wrap; gap:6px 14px }
+#envBody .mcpChecklist { margin:12px 0; max-height:32vh; overflow:auto }
+.mcpGroup { padding:10px 0 8px; border-bottom:1px solid var(--line) }
+.mcpGroup:last-of-type { border:0 }
+.mcpGroup > .row { align-items:flex-start; gap:6px }
+.mcpGroup details { flex:1; min-width:0 }
+.mcpGroup summary { cursor:pointer; font-weight:620; overflow-wrap:anywhere }
+.mcpGroup summary .badge { margin-left:6px; font-variant-numeric:tabular-nums }
+.mcpGroup input { accent-color:var(--violet) }
+.mcpGroup label.row { margin:0; padding:4px 0; font:12px ui-monospace,Menlo,monospace; overflow-wrap:anywhere }
+.mcpGroup .serverTarget { font-size:11px; color:var(--muted); overflow-wrap:anywhere }
+#mcpContinueRow { font-size:12px; line-height:1.5; cursor:pointer }
+
+/* Workspace switcher and its active thread tree. */
+#spaceHeading { margin-top:0 }
+.spaceRow { gap:0; margin:3px 0; border:1px solid transparent; border-radius:10px }
+.spaceRow.selected { background:white; border-color:var(--line); box-shadow:0 1px 3px #1f16400a }
+.spaceRow button { margin:0; padding:6px; gap:6px; min-width:0 }
+.spaceRow button:first-child { font-weight:620; flex:1 }
+.spaceRow strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.spaceRow .moreSpace { width:28px; padding:7px 0; text-align:center; color:var(--muted) }
+.spaceRow .caret { color:var(--muted); font-size:11px }
+.spaceIcon { display:grid; place-items:center; width:25px; height:25px; flex:none; border-radius:7px; font-size:16px; background:var(--tint); color:var(--violet) }
+.spaceIcon.blue { background:#e2efff; color:#195fc0 }
+.spaceIcon.green { background:#d8f7e8; color:#107552 }
+.spaceIcon.rose { background:#ffe3ea; color:#b33963 }
+.spaceIcon.amber { background:#ffedcb; color:#94520d }
+#spaceThreads { border-left:1px solid #dedeea; padding-left:6px; margin:5px 0 13px 10px }
+#spaceThreads h2 { margin:6px 6px 5px 10px }
+#spaceSearch { width:100%; padding:6px 8px; font-size:12px; margin-bottom:5px; background:#ffffffa8 }
+#spaceMatches { margin:0 8px 5px }
+#oldSpaces summary,#spaceDialog summary { cursor:pointer; padding:10px; font-size:12px; color:var(--muted) }
+#spaceTools { padding-top:16px; margin-top:18px; border-top:1px solid var(--line) }
+#spaceDialog .scroll>label:first-child { margin-top:0 }
+#spaceDialog input:not([type=checkbox]),#transferName { width:100% }
+#spaceAppearance,#folderActions { margin:12px 0 6px; flex-wrap:wrap }
+#spaceIcons,#spaceColors { display:flex; gap:7px }
+#spaceAppearance button { border:0; padding:0; width:28px; height:28px }
+#spaceAppearance [aria-pressed=true] { outline:2px solid currentColor; outline-offset:1px }
+#spaceColors button { font-size:22px; line-height:1 }
+#spaceDialog details { margin-top:14px; border-top:1px solid var(--line) }
+#spaceDialog summary { padding:14px 0 0; color:var(--violet); font-size:13px; font-weight:600 }
+#spaceDefaults .pair { margin-top:14px }
+#spaceError,#transferError { color:#a4323c }
+#chatWorkspace { flex-wrap:wrap; margin:0 4px 5px; font-size:12px; color:var(--muted) }
+#memoryChoice { margin:0; font-weight:500; cursor:pointer }
+#memoryChoice input { vertical-align:middle; accent-color:var(--violet) }

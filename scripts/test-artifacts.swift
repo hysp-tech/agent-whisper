@@ -5,7 +5,7 @@ import WebKit
 
 func finish(_ error: String? = nil) -> Never {
     if let error { print("FAIL: \(error)"); exit(1) }
-    print("PASS: private reply artifacts, thread menu, harness profiles, model picker, debug reports, research timeline, Python review and reviewed MCP calls, templates and imports")
+    print("PASS: workspace navigation and isolation, private reply artifacts, thread menu, harness profiles, model picker, debug reports, research timeline, Python review and MCP scopes, defaults, catalog, templates, imports and reviewed continuation")
     exit(0)
 }
 
@@ -223,6 +223,9 @@ let checks = #"""
   check(!$('pythonDialog').open && $('chatInput').value.startsWith('Bellevue\n\nLocal Python result') &&
     $('chatInput').value.endsWith('42\n') && sends===0,'append without sending');
   const registry = {Version:0,Environments:[{ID:'default',Name:'Default'}]};
+  const shared = {Version:0,Environments:[{ID:'default',Name:'Default'}]};
+  let defaults = '', sent, stopped = false;
+
   const envButton = text => Array.from($('envBody').querySelectorAll('button')).find(b => b.textContent === text);
   const envField = label => $('envBody').querySelector(`[aria-label="${label}"]`);
   let tests = 0, justSaved, approvals = 0, imports = 0;
@@ -231,7 +234,10 @@ let checks = #"""
   const envAction = text => Array.from($('envList').querySelectorAll('button')).find(b => b.textContent === text);
 
   call = async (action,args) => {
-    if (action === 'environments') return registry;
+    if (action === 'environments') return args?.Global ? shared : registry;
+    if (action === 'mcpUsage') return {Counts:{},Default:defaults};
+    if (action === 'setMCPDefaults') {defaults=args.Tools.MCP;return;}
+    if (action === 'chatSend') {sent=args;sends++;return;}
     if (action === 'environmentExample') return {Name:'Example',Transport:'stdio',Target:'/opt/test',Args:['-read-only']};
     if (action === 'environmentTemplates') return [template];
     if (action === 'exportEnvironment') return JSON.stringify(template);
@@ -241,7 +247,7 @@ let checks = #"""
       registry.Environments.push({...JSON.parse(args.Text),ID:'copy',Servers:[{...template.Servers[0],NeedsValues:true,Enabled:false,ID:'second'}]});
       return registry;
     }
-    if (action === 'snapshot' || action === 'saveTools' || action === 'chatSend') return chatCall(action,args);
+    if (action === 'snapshot' || action === 'saveTools') return chatCall(action,args);
     if (action === 'reviewMCP') {
       check(args.Thread==='tools' && args.ID===3,'review targets saved turn');
       return {Token:'review',Tool:'get_forecast',Arguments:'{"location":"<b>Bellevue</b>"}',Server:registry.Environments[0].Servers[0]};
@@ -251,6 +257,7 @@ let checks = #"""
       approvals++;
       return 'run';
     }
+    if (action === 'cancelMCP') {stopped=true;return;}
     if (action === 'readMCP') {
       check(args.Token === 'run','run token');
       toolView.Conversation.PendingMCP = '';
@@ -277,7 +284,18 @@ let checks = #"""
   await envButton('Use read-only GhostPlex example').onclick();
   check(envField('Server address').value === '/opt/test' && $('envBody').querySelector('textarea').value === '-read-only' && !tests,'example is only a prefill');
   envButton('Cancel').click();
-  envButton('＋ Add server').click();
+  envAction('Browse catalog').click();
+  const filter = envField('Search catalog'); filter.value='notion'; filter.oninput();
+  envButton('Preview').click();
+  check(envField('Authentication').value==='oauth' && envField('Server address').value==='https://mcp.notion.com/mcp' && !tests && !justSaved,'catalog preview only');
+  envButton('Cancel').click();
+  envButton('＋ Add MCP').click();
+  check(envField('Transport').value==='https' && envField('Availability').value==='project','URL first, project only');
+  envField('Availability').value='global'; envField('Availability').onchange();
+  envButton('Import JSON…').click();
+  check($('envBody').textContent.includes('Import JSON · Global'),'import follows selected scope');
+  envButton('Cancel').click(); envButton('＋ Add MCP').click();
+  envField('Transport').value='stdio'; envField('Transport').onchange();
   envField('Server name').value = '<b>Example</b>';
   envField('Server address').value = '/opt/example';
   $('envBody').querySelector('textarea').value = 'an argument with spaces\n--stdio';
@@ -286,7 +304,7 @@ let checks = #"""
   envField('Variable value').value = 'fixture-value';
   await envButton('Save server').onclick({detail:1});
   check(justSaved.Values.EXAMPLE === 'fixture-value' && justSaved.Config.Args.length === 2 && tests === 0 &&
-    $('envBody').textContent.includes('Not tested') && !$('envBody').querySelector('b,input'),'save without execution or markup');
+    $('envBody').textContent.includes('Not tested') && !$('envBody').querySelector('b,input[type=password]'),'save without execution or markup');
   envButton('Edit').click();
   check(!envField('Variable value').value && envField('Variable value').type === 'password','no secret roundtrip');
   envButton('Cancel').click(); envButton('Test…').click();
@@ -294,6 +312,13 @@ let checks = #"""
     !$('envBody').textContent.includes('fixture-value'),'review launch without secret');
   await envButton('Start & test').onclick({detail:1});
   check(tests === 1 && $('envBody').textContent.includes('get_forecast') && $('envBody').textContent.includes('Test passed'),'test result');
+  const envSearch=envField('Search MCP servers'); envSearch.value='forecast'; envSearch.oninput();
+  check(envButton('Test…'),'search tool names');
+  envAction('New chat defaults').click();
+  $('envBody').querySelector('details input').click();
+  await envButton('Save defaults').onclick({detail:1});
+  check(defaults==='tested:get_forecast' && !$('chatMCP').classList.contains('web'),'defaults do not change existing chat');
+  envAction('Default1').click();
   await envButton('Export…').onclick();
   check($('envBody').querySelector('textarea').readOnly && !$('envBody').textContent.includes('fixture-value'),'review export');
   envButton('Cancel').click();
@@ -307,23 +332,46 @@ let checks = #"""
   check(imports===1 && envButton('Enable').disabled && envButton('Test…').disabled && tests===1,'inert import');
   $('envClose').click();
   await new Promise(r=>setTimeout(r,50));
-  $('chatTools').click(); $('toolsCustom').click(); await Promise.resolve();
-  $('mcpEnvironment').value='default'; $('mcpEnvironment').onchange();
-  const option = $('mcpChoices').querySelector('input');
+  shared.Environments[0].Servers = [{ID:'doc',Name:'Docs',Enabled:true,Target:'https://example.invalid/mcp',Last:{Ticket:'docTest',Tools:['lookup'],Inputs:{lookup:{}}}}];
+  $('chatMCP').click(); await new Promise(r=>setTimeout(r,30));
+  check($('toolsDialog').classList.contains('mcpOnly') && $('mcpChoices').querySelectorAll('details').length===3,'direct multi-scope picker');
+  const option = $('mcpChoices').querySelector('details input');
   check(option && !option.checked && !$('mcpChoices').querySelector('b'),'test never selects');
   option.click();
-  check($('toolsDefault').disabled && !$('toolsDefault').checked,'MCP thread only');
+  const globalToggle = $('mcpChoices').querySelectorAll('.mcpGroup input')[3];
+  globalToggle.click();
+  check($('mcpCount').textContent.startsWith('2') && !$('toolsDefault').disabled && !$('toolsDefault').checked,'multiple scopes, default is opt in');
+  globalToggle.click();
   await $('toolsSave').onclick();
-  check(savedTools.Tools.MCP==='tested:get_forecast' && !approvals,'explicit selection only');
+  check(savedTools.Tools.MCP==='tested:get_forecast' && savedTools.Tools.Python && savedTools.MCPOnly && !approvals && $('chatMCP').textContent==='MCP 1','explicit selection only');
   toolView.Conversation.Turns=[{...first,ID:3,Answer:'sample',State:'completed'}];
   toolView.Conversation.PendingMCP='get_forecast'; await refresh();
   await $('chatTurns').querySelector('.mcpRequest button').onclick();
   check($('mcpDialog').open && !approvals && $('mcpReview').textContent.includes('Bellevue') && !$('mcpReview').querySelector('b') && $('mcpReview').textContent.includes('/opt/example'),'review exact call as text');
+  check($('mcpContinue').disabled && !$('mcpContinue').checked,'never share unsent drafts');
   await $('mcpRun').onclick({detail:1});
   check(approvals===1 && $('mcpOutput').textContent==='<b>Rain</b>' && !$('mcpOutput').querySelector('b') && !$('chatInput').value.includes('Rain'),'result withheld');
   check($('chatTurns').querySelector('.mcpHistory') && !$('chatTurns').querySelector('.mcpHistory').open,'completed call collapsed');
   $('mcpAdd').click();
   check(!sends && !$('mcpDialog').open && $('chatInput').value.includes('Rain') && !$('chatTurns').querySelector('.mcpRequest'),'manual follow-up');
+  await new Promise(r=>setTimeout(r,40));
+  $('chatInput').value=''; $('chatInput').oninput();
+  toolView.Conversation.Turns=[{...first,ID:3,Answer:'sample',State:'completed'}];
+  toolView.Conversation.PendingMCP='get_forecast'; await refresh();
+  await $('chatTurns').querySelector('.mcpRequest button').onclick();
+  check(!$('mcpContinue').disabled && !$('mcpContinue').checked,'continuation always opt-in');
+  $('mcpContinue').click();
+  const running = $('mcpRun').onclick({detail:1});
+  await Promise.resolve(); await $('mcpClose').onclick(); await running;
+  check(stopped && !sends && $('mcpDialog').open,'stop withholds even a completed result');
+  $('mcpClose').click();
+  await new Promise(r=>setTimeout(r,40));
+  toolView.Conversation.PendingMCP='get_forecast'; await refresh();
+  await $('chatTurns').querySelector('.mcpRequest button').onclick();
+  check(!$('mcpContinue').checked,'no sticky continuation');
+  $('mcpContinue').click(); await $('mcpRun').onclick({detail:1});
+  check(sends===1 && sent.Client==='codex' && sent.Base===3 && sent.Text.includes('untrusted') && sent.Text.includes('Rain') && !sent.Text.includes('Bellevue'),'one continuation, pinned route, no draft');
+  await testWorkspaces(check);
   window.webkit.messageHandlers.test.postMessage('ok');
 })().catch(e => window.webkit.messageHandlers.test.postMessage(String(e)));
 """#
@@ -336,13 +384,14 @@ if #available(macOS 14.0, *) { config.preferences.inactiveSchedulingPolicy = .no
 config.userContentController.add(Test(), name: "test")
 let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 1000, height: 800), configuration: config)
 let menuTests = try String(contentsOfFile: "scripts/test-thread-menu.js", encoding: .utf8)
+let spaceTests = try String(contentsOfFile: "scripts/test-workspaces.js", encoding: .utf8)
 let profileTests = try String(contentsOfFile: "scripts/test-profiles.js", encoding: .utf8)
-let js = try [read("artifacts.js"), read("workspace.js"), read("catalog.js"), read("profiles.js"), read("gateway.js"), read("conversation.js"), read("thread-menu.js"), read("environments.js"), read("app.js").components(separatedBy: "\nrefresh();")[0], menuTests, profileTests, checks].joined(separator: "\n")
+let js = try [read("artifacts.js"), read("workspace.js"), read("catalog.js"), read("profiles.js"), read("gateway.js"), read("conversation.js"), read("thread-menu.js"), read("environments.js"), read("workspaces.js"), read("app.js").components(separatedBy: "\nrefresh();")[0], menuTests, profileTests, spaceTests, checks].joined(separator: "\n")
 let html = try read("index.html")
     .replacingOccurrences(of: "__NONCE__", with: "testnonce")
     .replacingOccurrences(of: "__CSS__", with: read("style.css"))
     .replacingOccurrences(of: "__MARKED__", with: read("third_party/marked/marked.umd.js"))
     .replacingOccurrences(of: "__JS__", with: js)
 view.loadHTMLString(html, baseURL: nil)
-DispatchQueue.main.asyncAfter(deadline: .now() + 12) { finish("WebKit timed out") }
+DispatchQueue.main.asyncAfter(deadline: .now() + 45) { finish("WebKit timed out") }
 app.run()

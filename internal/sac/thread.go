@@ -38,48 +38,12 @@ func (s *Store) SaveThread(ctx context.Context, name string, settings ThreadSett
 	if settings.Archived && (name == "main" || settings.Pinned || create) {
 		return 0, errors.New("only existing, unpinned threads other than main can be archived")
 	}
-	label := strings.TrimSpace(settings.DisplayName)
-	if !utf8.ValidString(label) || utf8.RuneCountInString(label) > 80 || strings.ContainsAny(label, "\x00\r\n") {
-		return 0, errors.New("use a single-line display name of up to 80 characters")
-	}
-	desc := strings.TrimSpace(settings.Description)
-	if !utf8.ValidString(desc) || utf8.RuneCountInString(desc) > 240 || strings.ContainsRune(desc, 0) {
-		return 0, errors.New("use a description of up to 240 characters without NUL")
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, createThreads); err != nil {
-		return 0, err
-	}
-	var exists, labels bool
-	if err := tx.QueryRowContext(ctx, threadSchema).Scan(&exists, &labels); err != nil {
-		return 0, err
-	}
-	if !labels {
-		if _, err := tx.ExecContext(ctx, `ALTER TABLE desktop_threads ADD COLUMN display_name TEXT NOT NULL DEFAULT ''`); err != nil {
-			return 0, err
-		}
-	}
-	var version int64
-	if settings.Version == 0 {
-		err = tx.QueryRowContext(ctx, `INSERT INTO desktop_threads(name,description,pinned,archived,version,display_name)
-		SELECT ?1,?2,?3,?4,1,?5 WHERE NOT ?6 OR (
-			NOT EXISTS(SELECT 1 FROM entries WHERE thread=?1) AND NOT EXISTS(SELECT 1 FROM drafts WHERE thread=?1))
-		ON CONFLICT(name) DO NOTHING RETURNING version`, name, desc, settings.Pinned, settings.Archived, label, create).Scan(&version)
-	} else {
-		err = tx.QueryRowContext(ctx, `UPDATE desktop_threads SET description=?,pinned=?,archived=?,display_name=?,version=version+1
-			WHERE name=? AND version=? RETURNING version`, desc, settings.Pinned, settings.Archived, label, name, settings.Version).Scan(&version)
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		if create {
-			return 0, errors.New("thread already exists; choose another name")
-		}
-		return 0, errors.New("thread settings changed; reopen and try again")
-	}
-	if err != nil {
+	if err = writeThreadSettings(ctx, tx, name, settings, create); err != nil {
 		return 0, err
 	}
 	var id int64
@@ -95,4 +59,61 @@ func (s *Store) SaveThread(ctx context.Context, name string, settings ThreadSett
 		}
 	}
 	return id, tx.Commit()
+}
+
+func ensureThreadSettings(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, createThreads); err != nil {
+		return err
+	}
+	var exists, labels bool
+	if err := tx.QueryRowContext(ctx, threadSchema).Scan(&exists, &labels); err != nil {
+		return err
+	}
+	if !labels {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE desktop_threads ADD COLUMN display_name TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// InsertChatThread reserves a previously unused local thread within a desktop
+// transfer transaction. Only local metadata is created, never a shared revision.
+func InsertChatThread(ctx context.Context, tx *sql.Tx, name string, t ThreadSettings) error {
+	if !ValidLabel(name) || name == "main" {
+		return errors.New("invalid thread name")
+	}
+	return writeThreadSettings(ctx, tx, name, ThreadSettings{DisplayName: t.DisplayName, Description: t.Description}, true)
+}
+
+func writeThreadSettings(ctx context.Context, tx *sql.Tx, name string, settings ThreadSettings, create bool) error {
+	label := strings.TrimSpace(settings.DisplayName)
+	if !utf8.ValidString(label) || utf8.RuneCountInString(label) > 80 || strings.ContainsAny(label, "\x00\r\n") {
+		return errors.New("use a single-line display name of up to 80 characters")
+	}
+	desc := strings.TrimSpace(settings.Description)
+	if !utf8.ValidString(desc) || utf8.RuneCountInString(desc) > 240 || strings.ContainsRune(desc, 0) {
+		return errors.New("use a description of up to 240 characters without NUL")
+	}
+	if err := ensureThreadSettings(ctx, tx); err != nil {
+		return err
+	}
+	var err error
+	var version int64
+	if settings.Version == 0 {
+		err = tx.QueryRowContext(ctx, `INSERT INTO desktop_threads(name,description,pinned,archived,version,display_name)
+		SELECT ?1,?2,?3,?4,1,?5 WHERE NOT ?6 OR (
+			NOT EXISTS(SELECT 1 FROM entries WHERE thread=?1) AND NOT EXISTS(SELECT 1 FROM drafts WHERE thread=?1))
+		ON CONFLICT(name) DO NOTHING RETURNING version`, name, desc, settings.Pinned, settings.Archived, label, create).Scan(&version)
+	} else {
+		err = tx.QueryRowContext(ctx, `UPDATE desktop_threads SET description=?,pinned=?,archived=?,display_name=?,version=version+1
+			WHERE name=? AND version=? RETURNING version`, desc, settings.Pinned, settings.Archived, label, name, settings.Version).Scan(&version)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		if create {
+			return errors.New("thread already exists; choose another name")
+		}
+		return errors.New("thread settings changed; reopen and try again")
+	}
+	return err
 }
