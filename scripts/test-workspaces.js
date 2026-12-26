@@ -9,7 +9,7 @@ async function testWorkspaces(check) {
   const view = id => ({WorkspaceID:id,Project:items.find(w=>w.ID===id).Name,Workspaces:items.map(w=>w.ID===id?{...w}:{...w,Memory:'',Instructions:''}),
     Inbox:{Filter:'',New:0},Thread:moved?.Destination===id?moved.NewThread:'main',
     Threads:[...(moved?.Destination===id?[{Name:moved.NewThread,Head:0,Seen:0}]:[]),{Name:'main',Description:'',Head:0,Seen:0},{Name:'other',Head:0,Seen:0}],Pending:0,
-    Conversation:{Resources:id==='left'?resources:null,PendingResource:pending,Turns:id==='left'?turns:[],Paths:{codex:'codex',claude:'claude',cursor:'cursor-agent'},Models:{},Pin:'',Included:0}});
+    Conversation:{Resources:id==='left'?resources:null,PendingResource:pending,Turns:id==='left'?[...turns]:[],Paths:{codex:'codex',claude:'claude',cursor:'cursor-agent'},Models:{},Pin:'',Included:0}});
   let active='left', preview, saved, sent, moved;
   call = async (action,args)=>{
     if (action==='switchWorkspace') {active=args.Destination;return view(active);}
@@ -56,10 +56,12 @@ async function testWorkspaces(check) {
       check(args.ResourceEpoch==='e2' && args.Client==='claude' && args.Enabled && args.Resource.ID==='r1' && args.Thread==='main','authorize only this resource for Claude in main');
       resources={...resources,Epoch:'e3',AutoReads:{r1:'claude'},Visible:{...resources.Visible,claude:[{...resources.Items[0],AutoRead:true}]}};return;
     }
-    if (action==='resourceReview') return {Name:'team/web',Destination:'https://github.com/team/web',Permission:'read',Op:pending,Token:'review'};
+    if (action==='resourceReview') return {Name:'team/web',Destination:'https://github.com/team/web',Permission:'read',Op:pending,Token:'review',CanAnswer:true};
     if (action==='resourceRun') {
       check(args.ResourceEpoch==='e2' && args.Token==='review' && args.Mode==='once','scoped read approval');
-      runs++;pending=null;return {Output:'<button>inert</button>',Epoch:'e2'};
+      runs++;pending=null;
+      if(args.Answer){turns[0]={...turns[0],Answer:'**main** · 3b88436',Activity:[{Kind:'resource:Reviewed read · github_repository · team/web',MS:10}]};return {Continuing:true,Epoch:'e2'};}
+      return {Output:'<button>inert</button>',Epoch:'e2'};
     }
     if (action==='chatPanel') return;
     if (action==='chatPreview') {preview=args;return 'Preview';}
@@ -135,11 +137,20 @@ async function testWorkspaces(check) {
   pending={tool:'github_list_prs',id:'r1',reason:'Check reviews'};await refresh(true);
   await $('chatTurns').querySelector('.mcpRequest button').onclick();
   check($('repoReview').open && runs===0,'review before read');
-  await [...$('repoActions').children].find(b=>b.textContent==='Allow once').onclick();
+  await [...$('repoActions').children].find(b=>b.textContent==='View locally').onclick();
   check(runs===1 && !$('repoBody').querySelector('button') && !$('chatInput').value && !sent,'inert local result, never auto-sent');
   $('repoActions').lastChild.click();await new Promise(resolve=>setTimeout(resolve,30));
   check($('chatInput').value.includes('inert') && !sent,'explicit result insertion');
   $('chatInput').value='';$('chatInput').oninput();
+  const savedTurn=turns[0];
+  pending={tool:'github_repository',id:'r1',reason:'Check the current hash'};await refresh(true);
+  $('chatInput').value='Not ready to send';$('chatInput').oninput();
+  await $('chatTurns').querySelector('.mcpRequest button').onclick();
+  check($('repoBody').textContent.includes('Claude Code') && $('repoActions').lastChild.textContent==='Allow & answer','review names the original provider');
+  await $('repoActions').lastChild.onclick();await new Promise(resolve=>setTimeout(resolve,30));
+  check(runs===2 && !$('repoReview').open && !sent && $('chatInput').value==='Not ready to send','answer in original turn without sending the draft');
+  check($('chatTurns').textContent.includes('3b88436') && $('chatTurns').querySelector('.toolTimeline') && !$('chatTurns').querySelector('.mcpRequest'),'final answer with activity, no second request');
+  $('chatInput').value='';$('chatInput').oninput();turns[0]=savedTurn;await refresh(true);
   check(row('left') && !$('spaceThreads').hidden && !$('addWorkspace').disabled,'active workspace tree');
   row('left').click(); check($('spaceThreads').hidden,'collapse active'); row('left').click();
   $('chatTurns').querySelector('.openArtifact').click();

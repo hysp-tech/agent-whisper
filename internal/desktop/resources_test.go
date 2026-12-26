@@ -183,7 +183,11 @@ func TestResourceDynamicReview(t *testing.T) {
 	if len(repoState(t, s).Selected) != 0 {
 		t.Fatal("release failed")
 	}
-	for _, invalid := range []string{"before\n" + resourceAnswer(p), resourceAnswer(p) + " extra", strings.Replace(resourceAnswer(p), "\"tool\"", "\"other\"", 1)} {
+	inline := strings.ReplaceAll(resourceAnswer(p), "\n", " ")
+	if got := parseResource(inline); got == nil || *got != p {
+		t.Fatal("inline fence", got)
+	}
+	for _, invalid := range []string{strings.TrimSuffix(inline, "```"), inline + inline, "before\n" + resourceAnswer(p), resourceAnswer(p) + " extra", strings.Replace(resourceAnswer(p), "\"tool\"", "\"other\"", 1)} {
 		if parseResource(invalid) != nil {
 			t.Fatal(invalid)
 		}
@@ -458,7 +462,10 @@ func TestGitResourceWorktree(t *testing.T) {
 	}
 	for _, tool := range []string{"git_status", "git_diff", "git_branch", "git_log"} {
 		p.Tool = tool
-		workspaceCall(t, s, reviewedRepo(t, s, p))
+		result := workspaceCall(t, s, reviewedRepo(t, s, p)).(resourceResult)
+		if tool == "git_log" && !strings.HasPrefix(result.Output, run(child.Folder, "show", "-s", "--format=%H %cI %s", "HEAD")) {
+			t.Fatal("missing local HEAD or commit time", result.Output)
+		}
 	}
 	p = resourceOp{Tool: "git_stage_file", ID: child.ID, Reason: "test", Path: "new.txt", Body: "new text"}
 	workspaceCall(t, s, reviewedRepo(t, s, p))

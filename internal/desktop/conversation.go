@@ -86,6 +86,11 @@ func (c *conversation) history() []exchangeText {
 		if t.State != "completed" {
 			continue
 		}
+		// A review receipt is not an assistant answer or evidence of a result.
+		// Keep the question for follow-ups, not a replayable protocol block.
+		if strings.HasPrefix(strings.TrimSpace(t.Answer), "```ghostplex-resource") {
+			t.Answer = "Repository request only. No result was shared with Mira."
+		}
 		budget -= len(t.Question) + len(t.Answer)
 		if budget < 0 {
 			break
@@ -239,6 +244,10 @@ func (s *session) conversation(ctx context.Context, thread string, before int64)
 }
 
 func (s *session) chat(ctx context.Context, r request) (string, error) {
+	return s.sendChat(ctx, r, nil)
+}
+
+func (s *session) sendChat(ctx context.Context, r request, resume *resourceChain) (string, error) {
 	if !sac.ValidLabel(r.Thread) || r.ReadProject {
 		return "", errors.New("choose a thread for private chat")
 	}
@@ -318,6 +327,15 @@ func (s *session) chat(ctx context.Context, r request) (string, error) {
 		if c.Resources.Epoch != r.ResourceEpoch {
 			return "", errResources
 		}
+		if resume != nil {
+			// Account disconnects can invalidate a resource without changing
+			// the workspace epoch. Recheck every result in the frozen prompt.
+			for read := range resume.seen {
+				if !c.Resources.allowed(read, r.Client) {
+					return "", errResources
+				}
+			}
+		}
 		c.resourceInstruction = resourceInstructions(c.Resources, r, tree)
 		if r.WorkspaceVersion != w.Version {
 			return "", workspaceChanged
@@ -327,7 +345,10 @@ func (s *session) chat(ctx context.Context, r request) (string, error) {
 			c.memory = w.Memory
 		}
 	}
-	prompt := c.prompt(r.Pin, *r.Text, r.Revision, profile.History)
+	prompt := ""
+	if resume == nil {
+		prompt = c.prompt(r.Pin, *r.Text, r.Revision, profile.History)
+	}
 	if r.Action == "chatPreview" {
 		return prompt, nil
 	}
@@ -339,11 +360,25 @@ func (s *session) chat(ctx context.Context, r request) (string, error) {
 	if err != nil {
 		return "", errors.New("this CLI is already running for the project")
 	}
-	db, id, err := s.beginChat(ctx, r)
+	var db *sql.DB
+	id := r.Base
+	chain := resume
+	if resume == nil {
+		db, id, err = s.beginChat(ctx, r)
+		chain = &resourceChain{route: r, prompt: prompt}
+		chain.route.Base = id
+	} else {
+		db, err = s.resumeRead(ctx, r, resume.pending)
+	}
 	if err != nil {
 		lock.Close()
 		return "", err
 	}
+	if s.pauses == nil {
+		s.pauses = &resourcePauses{}
+	}
+	pauses := s.pauses
+	pauses.drop(r.Base)
 	if s.debug != nil {
 		a.debug = &chatTrace{store: s.debug, thread: r.Thread, harness: r.Client, id: id, profile: profile, search: a.search, tools: c.Tools}
 	}
@@ -364,7 +399,12 @@ func (s *session) chat(ctx context.Context, r request) (string, error) {
 			}
 			a.search.report("checking")
 		}
-		answer, err := worker.runWithResources(ctx, r, c.Resources, tree, prompt, func(input string) (string, error) {
+		if resume != nil {
+			p := chain.pending
+			recordActivity(db, id, toolEvent{Kind: "resource:Reviewed read · " + p.Tool + " · " + c.Resources.lookup(p.ID).Name})
+			chain.pending = resourceOp{}
+		}
+		answer, err := worker.runWithResources(ctx, chain, c.Resources, tree, func(input string) (string, error) {
 			if tree.ID != "" {
 				if err := worker.checkTree(ctx, tree); err != nil {
 					return "", err
@@ -389,7 +429,11 @@ func (s *session) chat(ctx context.Context, r request) (string, error) {
 			a.search.report("reply-" + status.State)
 		}
 		// Use a separate context for persistence even after Stop or shutdown.
+		if status.State == "completed" && !r.Tools.Web && !r.budgeted && parseResource(answer) != nil && chain.pending.ID != "" {
+			pauses.save(id, chain)
+		}
 		if err := finishChat(db, id, status.State, answer, a.search); err != nil {
+			pauses.drop(id)
 			status.State, status.Message = "failed", "Could not save Mira’s reply."
 		} else if status.State == "completed" && c.Resources != nil && c.Resources.Policy == "auto" {
 			worker.autoResource(context.Background(), r.Thread, r.ResourceEpoch, r.Client, answer, id)

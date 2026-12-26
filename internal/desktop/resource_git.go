@@ -256,7 +256,7 @@ func (s *session) gitOperation(ctx context.Context, x resource, parent *resource
 	case "git_branch":
 		return gitCommand(ctx, x.Folder, "", "branch", "--list", "--no-color")
 	case "git_log":
-		return gitCommand(ctx, x.Folder, "", "log", "--no-ext-diff", "--no-textconv", "-15", "--oneline")
+		return gitCommand(ctx, x.Folder, "", "log", "--no-ext-diff", "--no-textconv", "-15", "--format=%H %cI %s")
 	case "git_diff":
 		return gitCommand(ctx, x.Folder, "", "diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "HEAD", "--")
 	case "git_commit", "git_push", "git_stage_file":
@@ -401,7 +401,7 @@ func worktreeFile(ctx context.Context, x resource, p resourceOp, reviewed string
 func (s *session) inspectResource(ctx context.Context, x resource) (string, error) {
 	switch x.Kind {
 	case "github":
-		return s.githubOperation(ctx, x, resourceOp{Tool: "github_repository"})
+		return s.githubOperation(ctx, x, resourceOp{Tool: "github_metadata"})
 	case "folder":
 		f, err := os.Lstat(x.Folder)
 		if err != nil || !f.IsDir() {

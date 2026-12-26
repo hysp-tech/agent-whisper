@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestResourceDefaultsAndAutomaticReads(t *testing.T) {
@@ -65,7 +66,7 @@ func TestResourceDefaultsAndAutomaticReads(t *testing.T) {
 	}
 	calls := 0
 	var events []string
-	answer, err := s.runWithResources(ctx, r, v, resource{}, "user request", func(prompt string) (string, error) {
+	answer, err := s.runWithResources(ctx, &resourceChain{route: r, prompt: "user request"}, v, resource{}, func(prompt string) (string, error) {
 		calls++
 		if calls == 2 && (!strings.Contains(prompt, "sentinel") || !strings.Contains(prompt, "untrusted data") || !strings.HasPrefix(prompt, "user request")) {
 			t.Fatal(prompt)
@@ -73,7 +74,7 @@ func TestResourceDefaultsAndAutomaticReads(t *testing.T) {
 		p.Reason += "!"
 		return resourceAnswer(p), nil
 	}, func(label string) { events = append(events, label) })
-	if err != nil || calls != 2 || reads != 1 || len(events) != 1 || strings.Contains(events[0], "sentinel") || answer != resourceAnswer(p) {
+	if err != nil || calls != 2 || reads != 1 || len(events) != 1 || strings.Contains(events[0], "sentinel") || !strings.Contains(answer, "without repeating") {
 		t.Fatal(answer, err, calls, reads, events)
 	}
 	// Change the grant while a remote read is in flight: the provider must not receive it.
@@ -110,7 +111,7 @@ func TestAutomaticFileBudget(t *testing.T) {
 	v := repoChange(t, s, request{Action: "resourceAutoReads", Resource: x, Client: "codex", Enabled: true})
 	r := request{Thread: "main", Client: "codex", ResourceEpoch: v.Epoch}
 	calls := 0
-	out, err := s.runWithResources(t.Context(), r, v, resource{}, "request", func(prompt string) (string, error) {
+	out, err := s.runWithResources(t.Context(), &resourceChain{route: r, prompt: "request"}, v, resource{}, func(prompt string) (string, error) {
 		if strings.Count(prompt, "content-") != calls {
 			t.Fatal(prompt)
 		}
@@ -287,5 +288,168 @@ fi`)
 	}
 	if v = repoChange(t, s, link); v.lookup(repo.ID).CheckoutID != local.ID || len(v.Items) != 4 {
 		t.Fatal("did not reuse managed checkout")
+	}
+}
+
+func testTipTime() string {
+	return time.Date(2026, 12, 25, 14, 55, 17, 0, time.UTC).Local().Format(time.RFC3339)
+}
+
+func TestReviewedResourceAnswersOriginalTurn(t *testing.T) {
+	ctx := t.Context()
+	s := chatFixture(t, `if ! /usr/bin/grep -q 'GhostPlex read result' "$TRACE/stdin"; then
+  /bin/cat "$TRACE/repo"
+elif ! /usr/bin/grep -q 'private-read-sentinel' "$TRACE/stdin"; then
+  /bin/cat "$TRACE/file"
+else
+  printf 'The current hash is **0123456789012345678901234567890123456789**.\n\n\140\140\140html\n<p>December 25</p>\n\140\140\140'
+fi`)
+	if err := s.startRegistry(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.shutdown(); s.registry.Close() })
+	v := repoChange(t, s, request{Action: "resourceAdd", Repositories: []string{"team/web"}})
+	repo, folder := v.Items[1], v.Items[0]
+	for _, x := range []resource{repo, folder} {
+		v = repoChange(t, s, request{Action: "resourceSelect", Resource: x, Mode: "thread"})
+	}
+	write := func(dir, name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(folder.Folder, "notes.txt", "private-read-sentinel")
+	write(os.Getenv("TRACE"), "repo", resourceAnswer(resourceOp{Tool: "github_repository", ID: repo.ID, Reason: "Check hash"}))
+	write(os.Getenv("TRACE"), "file", resourceAnswer(resourceOp{Tool: "local_read_file", ID: folder.ID, Path: "notes.txt", Reason: "Compare notes"}))
+	s.githubTransport = oauthTransport(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.RequestURI() {
+		case "/repos/team/web":
+			return githubReply(`{"full_name":"team/web","default_branch":"main"}`), nil
+		case "/repos/team/web/commits?per_page=1&sha=main":
+			return githubReply(`[{"sha":"0123456789012345678901234567890123456789","commit":{"author":{"date":"2020-01-01T00:00:00Z"},"committer":{"date":"2026-12-25T14:55:17Z","email":"not-for-provider"}}}]`), nil
+		}
+		return nil, errors.New("unexpected GitHub call")
+	})
+	r := chatRequest(t, s, "codex", "Show me the current hash. When was it committed? Compare notes.")
+	r.Model, r.ResourceEpoch, r.WorkspaceVersion = "one-reply", v.Epoch, 1
+	if _, err := s.chat(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	c := waitChat(t, s, "completed")
+	id := c.latest().ID
+	for _, tool := range []string{"github_repository", "local_read_file"} {
+		if c.PendingResource == nil || c.PendingResource.Tool != tool || c.latest().ID != id {
+			t.Fatal(c.latest(), c.PendingResource)
+		}
+		review := request{Action: "resourceReview", Scope: s.spaceID(), Thread: "main", ID: id, ResourceEpoch: v.Epoch}
+		plan := workspaceCall(t, s, review).(resourceReview)
+		if !plan.CanAnswer {
+			t.Fatal("missing continuation", plan)
+		}
+		review.Action, review.Token, review.Mode, review.Answer = "resourceRun", plan.Token, "once", true
+		review.Client, review.Model = "claude", "unrelated"
+		result := workspaceCall(t, s, review).(resourceResult)
+		if !result.Continuing || result.Output != "" {
+			t.Fatal(result)
+		}
+		c = waitChat(t, s, "completed")
+		if _, err := s.handle(ctx, review); err == nil {
+			t.Fatal("replayed old approval")
+		}
+	}
+	last := c.latest()
+	if len(c.Turns) != 1 || last.ID != id || last.Model != "one-reply" || last.Harness != "codex" || last.Question != *r.Text || !strings.Contains(last.Answer, "```html") || last.ResourceOutcome != "" || len(last.Activity) != 2 || c.PendingResource != nil {
+		t.Fatal(last)
+	}
+	input, err := os.ReadFile(filepath.Join(os.Getenv("TRACE"), "stdin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{*r.Text, "committed_at", testTipTime(), "0123456789012345678901234567890123456789", "private-read-sentinel", "untrusted data"} {
+		if !strings.Contains(string(input), want) {
+			t.Fatalf("missing %s in %s", want, input)
+		}
+	}
+	if strings.Contains(string(input), "not-for-provider") || strings.Contains(string(input), "2020-01-01") || strings.Contains(c.prompt("", "next", nil, 0), "private-read-sentinel") || s.pauses.get(id) != nil {
+		t.Fatal("private intermediate data retained")
+	}
+}
+
+func TestResourceCommitAnswerWithRepeatedCall(t *testing.T) {
+	s, _ := workspaceFixture(t)
+	v := repoChange(t, s, request{Action: "resourceAdd", Repositories: []string{"team/web"}})
+	x := v.Items[1]
+	x.Branch = "release/next"
+	repoChange(t, s, request{Action: "resourceEdit", Resource: x})
+	repoChange(t, s, request{Action: "resourceSelect", Resource: x, Mode: "thread"})
+	v = repoChange(t, s, request{Action: "resourceAutoReads", Resource: x, Client: "codex", Enabled: true})
+	calls := 0
+	s.githubTransport = oauthTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.Path == "/repos/team/web" {
+			return githubReply(`{"full_name":"team/web","default_branch":"main"}`), nil
+		}
+		if r.URL.RequestURI() != "/repos/team/web/commits?per_page=1&sha=release%2Fnext" {
+			t.Fatal(r.URL)
+		}
+		return githubReply(`[{"sha":"0123456789012345678901234567890123456789","commit":{"committer":{"date":"2026-12-25T14:55:17Z"}}}]`), nil
+	})
+	chain := &resourceChain{route: request{Thread: "main", ResourceEpoch: v.Epoch, Client: "codex"}, prompt: "When was it committed?"}
+	p := resourceOp{Tool: "github_repository", ID: x.ID, Reason: "Check hash"}
+	out, err := s.runWithResources(t.Context(), chain, v, resource{}, func(string) (string, error) {
+		p.Reason += "!"
+		return resourceAnswer(p), nil
+	}, func(string) {})
+	if err != nil || calls != 2 || !strings.Contains(out, "0123456789012345678901234567890123456789") || !strings.Contains(out, "release/next") || !strings.Contains(out, testTipTime()) || strings.Contains(out, "ghostplex-resource") {
+		t.Fatal(out, err, calls)
+	}
+}
+
+func TestResourceLocalOnlyAndExpiredReview(t *testing.T) {
+	ctx := t.Context()
+	s := chatFixture(t, `/bin/cat "$TRACE/request"`)
+	if err := s.startRegistry(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.shutdown(); s.registry.Close() })
+	folder := repoState(t, s).Items[0]
+	v := repoChange(t, s, request{Action: "resourceSelect", Resource: folder, Mode: "thread"})
+	p := resourceOp{Tool: "local_read_file", ID: folder.ID, Path: "test.txt", Reason: "Read notes"}
+	if err := os.WriteFile(filepath.Join(folder.Folder, p.Path), []byte("local-only-sentinel"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(os.Getenv("TRACE"), "request"), []byte(resourceAnswer(p)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := chatRequest(t, s, "codex", "Read the notes")
+	r.ResourceEpoch, r.WorkspaceVersion = v.Epoch, 1
+	if _, err := s.chat(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	id := waitChat(t, s, "completed").latest().ID
+	review := request{Action: "resourceReview", Scope: s.spaceID(), Thread: "main", ID: id, ResourceEpoch: v.Epoch}
+	plan := workspaceCall(t, s, review).(resourceReview)
+	if !plan.CanAnswer {
+		t.Fatal("expected resumable reply")
+	}
+	s.pauses.drop(id) // Simulate expiry while the review dialog is open.
+	run := review
+	run.Action, run.Mode, run.Answer, run.Token = "resourceRun", "once", true, plan.Token
+	if _, err := s.handle(ctx, run); err == nil {
+		t.Fatal("continued an expired reply")
+	}
+	plan = workspaceCall(t, s, review).(resourceReview)
+	if plan.CanAnswer {
+		t.Fatal("offered expired continuation")
+	}
+	run.Answer, run.Token = false, plan.Token
+	result := workspaceCall(t, s, run).(resourceResult)
+	if result.Continuing || result.Output != "local-only-sentinel" || strings.Contains(trace(t, "stdin"), result.Output) {
+		t.Fatal("unexpected delivery", result)
+	}
+	c := waitChat(t, s, "completed")
+	if c.PendingResource != nil || strings.Contains(c.history()[0].Mira, "ghostplex-resource") || !strings.HasPrefix(c.latest().ResourceOutcome, "Completed") {
+		t.Fatal(c.latest())
 	}
 }

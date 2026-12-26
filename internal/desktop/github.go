@@ -270,6 +270,13 @@ type githubRow struct {
 	Head        *struct{ SHA, Ref string } `json:"head,omitempty"`
 }
 
+type githubTip struct {
+	Branch      string `json:"branch"`
+	SHA         string `json:"sha,omitempty"`
+	Committed   string `json:"committed_at,omitempty"`
+	Unavailable string `json:"unavailable,omitempty"`
+}
+
 var searchTerm = regexp.MustCompile(`^[a-zA-Z0-9_./-]{1,100}$`)
 
 func (s *session) githubOperation(ctx context.Context, x resource, p resourceOp) (string, error) {
@@ -284,7 +291,7 @@ func (s *session) githubOperation(ctx context.Context, x resource, p resourceOp)
 	var rows []githubRow
 	var out any = &row
 	switch p.Tool {
-	case "github_repository":
+	case "github_repository", "github_metadata":
 		err = get(root, &row)
 		if errors.Is(err, githubHTTPError(http.StatusNotFound)) {
 			if x.Account == "" {
@@ -297,6 +304,39 @@ func (s *session) githubOperation(ctx context.Context, x resource, p resourceOp)
 		}
 		if err == nil && !strings.EqualFold(row.FullName, x.Name) {
 			return "", errors.New("GitHub did not return the requested repository. Check the owner and name.")
+		}
+		if err == nil && p.Tool == "github_repository" {
+			// The repository endpoint's pushed_at is not a commit timestamp.
+			// Keep settings checks metadata-only and project just the branch tip in chat.
+			branch := x.Branch
+			if branch == "" {
+				branch = row.Default
+			}
+			if branch != "" {
+				var commits []struct {
+					SHA    string
+					Commit struct{ Committer struct{ Date time.Time } }
+				}
+				tip := githubTip{Branch: branch}
+				e := get(root+"/commits?per_page=1&sha="+url.QueryEscape(branch), &commits)
+				switch {
+				case errors.Is(e, githubHTTPError(409)), e == nil && len(commits) == 0:
+					tip.Unavailable = "No commits returned."
+				case errors.Is(e, githubHTTPError(403)), errors.Is(e, githubHTTPError(404)):
+					tip.Unavailable = "Check branch and repository contents access."
+				case e != nil:
+					return "", e
+				case len(commits) != 1 || !gitSHA.MatchString(commits[0].SHA) || commits[0].Commit.Committer.Date.IsZero():
+					return "", errors.New("GitHub returned incomplete commit details.")
+				default:
+					tip.SHA = commits[0].SHA
+					tip.Committed = commits[0].Commit.Committer.Date.In(time.Local).Format(time.RFC3339)
+				}
+				out = struct {
+					githubRow
+					Tip githubTip `json:"latest_commit"`
+				}{row, tip}
+			}
 		}
 	case "github_read_file":
 		path := root + "/contents/" + (&url.URL{Path: p.Path}).EscapedPath()

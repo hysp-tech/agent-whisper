@@ -23,6 +23,7 @@ import (
 // project path nor the original draft is ever accepted from the web view.
 type session struct {
 	resourceReview            *resourceReview
+	pauses                    *resourcePauses
 	githubTransport           http.RoundTripper
 	ghAPI                     ghAPI
 	githubPlan                *githubPlan
@@ -46,6 +47,7 @@ type session struct {
 }
 
 type request struct {
+	Answer                        bool // Explicitly send this reviewed read back to the original chat.
 	budgeted                      bool // From the saved harness profile, never from the renderer.
 	Resource                      resource
 	ResourceEpoch, Worktree       string
@@ -307,7 +309,24 @@ func (s *session) handle(ctx context.Context, r request) (any, error) {
 		return nil, workspaceChanged
 	}
 	switch r.Action {
-	case "resourceGHCheck", "resourceGHApply", "resources", "resourceMap", "resourceUnmap", "resourceClone", "resourceAutoReads", "resourceTransfer", "resourceAdd", "resourceSelect", "resourceEdit", "resourceRemove", "resourcePolicy", "resourceReview", "resourceRun", "resourceCheckout", "resourceInspect", "githubTokenPage", "githubDevicePage", "githubConnect", "githubDisconnect", "githubDiscover", "githubDevice", "githubPoll", "githubCancel":
+	case "resourceRun":
+		out, err := s.resourceAction(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		result := out.(resourceResult)
+		// The review has released the thread and worktree locks. Reacquire
+		// them through the regular chat path, rechecking scope before sending.
+		if chain := result.resume; chain != nil {
+			result.resume = nil
+			if _, err := s.sendChat(ctx, chain.route, chain); err != nil {
+				result.Notice = "Read completed locally, but the result was not sent. " + err.Error()
+			} else {
+				result.Continuing, result.Output = true, ""
+			}
+		}
+		return result, nil
+	case "resourceGHCheck", "resourceGHApply", "resources", "resourceMap", "resourceUnmap", "resourceClone", "resourceAutoReads", "resourceTransfer", "resourceAdd", "resourceSelect", "resourceEdit", "resourceRemove", "resourcePolicy", "resourceReview", "resourceCheckout", "resourceInspect", "githubTokenPage", "githubDevicePage", "githubConnect", "githubDisconnect", "githubDiscover", "githubDevice", "githubPoll", "githubCancel":
 		return s.resourceAction(ctx, r)
 	case "readWorkspace", "editWorkspace", "createWorkspace", "switchWorkspace", "transferChat", "searchWorkspace":
 		return s.workspaceAction(ctx, r)

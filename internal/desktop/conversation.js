@@ -235,7 +235,7 @@ function initConversation() {
     $('chatMode').textContent = c.DebugTurns ? 'Private · Debug on' : 'Private chat';
     const debugChanged = JSON.stringify(c.DebugTurns) !== JSON.stringify(current?.Conversation?.DebugTurns);
     const mcpEvent = t => t?.Activity?.find(e => e.Kind.startsWith('mcp-'))?.Kind;
-    const updated = changed || c.PendingResource?.tool !== current?.Conversation?.PendingResource?.tool || last?.ResourceOutcome !== latest(current)?.ResourceOutcome || debugChanged || mcpEvent(last) !== mcpEvent(latest(current)) || c.PendingMCP !== current?.Conversation?.PendingMCP || last?.ID !== latest(current)?.ID || last?.State !== latest(current)?.State;
+    const updated = changed || last?.Answer !== latest(current)?.Answer || JSON.stringify(c.PendingResource) !== JSON.stringify(current?.Conversation?.PendingResource) || last?.ResourceOutcome !== latest(current)?.ResourceOutcome || debugChanged || mcpEvent(last) !== mcpEvent(latest(current)) || c.PendingMCP !== current?.Conversation?.PendingMCP || last?.ID !== latest(current)?.ID || last?.State !== latest(current)?.State;
     const previous = current?.Conversation?.Turns || [];
     const newDefault = w?.Harness !== activeWorkspace(current)?.Harness;
     current = v;
@@ -293,6 +293,7 @@ function initConversation() {
   function updateTimeline(t) {
     const body = $('turnBody'+t.ID);
     if (!body || !t.Activity?.length) return;
+    if (t.State === 'running' && t.Activity.some(e=>e.Kind.startsWith('resource:')) && body.querySelector('p.empty')) body.querySelector('p.empty').textContent='Mira is reviewing the results…';
     const old = body.querySelector('.toolTimeline'), timeline = toolTimeline(t);
     if (old) {
       timeline.open = old.open;
@@ -341,9 +342,11 @@ function initConversation() {
         }),'end primary'));
         body.append(card,el('small','',p.reason));
       } else if (t.ResourceOutcome) {
-        const details=el('details','mcpHistory');
-        details.append(el('summary','',t.ResourceOutcome),el('pre','',t.Answer));
-        body.append(details);
+        const local=t.ResourceOutcome.startsWith('Completed · ');
+        body.append(el('small','',resourceLabel(t.ResourceOutcome)));
+        if(local)body.append(el('p','note','This result stayed local. Mira didn’t receive it.'));
+      } else if (t.State==='completed' && t.Answer.trimStart().startsWith('```ghostplex-resource')) {
+        body.append(el('small','','This repository request is no longer active. Ask again to check the current selection.'));
       } else if (t.ID === latest(current)?.ID && current.Conversation.PendingMCP) {
         const card = el('div','row mcpRequest');
         card.append(el('span','','Mira requests'),el('code','',current.Conversation.PendingMCP),
@@ -365,7 +368,7 @@ function initConversation() {
           button('Turn into handoff…',() => compose({thread:current.Thread,text:excerpt}),'link'));
         if (current.WorkspaceID) body.append(button('Save to memory…',()=>spaces.edit(activeWorkspace(current),excerpt),'link'));
       } else if (t.State === 'running') {
-        body.append(el('p','empty','Waiting for Mira…'));
+        body.append(el('p','empty',t.Activity?.some(e=>e.Kind.startsWith('resource:'))?'Mira is reviewing the results…':'Waiting for Mira…'));
       } else {
         const hint = t.State !== 'failed' ? '' : t.Failure ? ` ${t.Failure}` : t.Harness === 'cursor'
           ? ' Cursor CLI returned no usable reply. Retry or switch to another CLI.'
@@ -635,6 +638,12 @@ const pythonStates = {completed:'Completed',failed:'Failed',cancelled:'Stopped',
   truncated:'Output truncated at 16 KiB',unavailable:'Sandbox unavailable · check Apple developer tools'};
 const elapsed = ms => ms < 1000 ? `${ms} ms` : `${(ms/1000).toFixed(1)} s`;
 
+function resourceLabel(label) {
+  const parts = label.split(' · ');
+  if (Object.hasOwn(resourceActions,parts[1])) parts[1] = resourceActions[parts[1]];
+  return parts.join(' · ');
+}
+
 function toolTimeline(turn) {
   const titles = {checking:'Checking Codex support',ready:'Live search enabled',unavailable:'Search unavailable',
     'search-started':'Web search started','search-completed':'Web search completed','search-failed':'Web search failed',
@@ -646,10 +655,10 @@ function toolTimeline(turn) {
   for (const {Kind,MS,Block} of turn.Activity) {
     const python = Kind.startsWith('python-');
     const mcp = Kind.startsWith('mcp-');
-    const text = Kind.startsWith('resource:') ? Kind.slice(9) : mcp ? `MCP · ${Kind.slice(4)}` : python ? `Python · Block ${Block+1} · ${pythonStates[Kind.slice(7)] || 'Unknown'}` : titles[Kind] || 'Unknown event';
+    const text = Kind.startsWith('resource:') ? resourceLabel(Kind.slice(9)) : mcp ? `MCP · ${Kind.slice(4)}` : python ? `Python · Block ${Block+1} · ${pythonStates[Kind.slice(7)] || 'Unknown'}` : titles[Kind] || 'Unknown event';
     const row = el('li','row',text);
     if (/failed|limit|unavailable|truncated|timed out/.test(Kind)) row.classList.add('warning');
-    row.append(el('span','end',(python || mcp ? 'in ' : '+')+elapsed(MS)));
+    if (!Kind.startsWith('resource:') || MS) row.append(el('span','end',(python || mcp ? 'in ' : '+')+elapsed(MS)));
     list.append(row);
   }
   const last = list.lastElementChild;

@@ -12,7 +12,7 @@ const accessNames={read:'Read only',propose:'Read & propose',write:'Write with r
 const resourceActions={
   resource_list:'List available resources',resource_status:'Check resource access',resource_request:'Request access',
   local_list_files:'List local files',resource_attach:'Add to thread',resource_release:'Release from thread',local_read_file:'Read local file',
-  github_list_repositories:'List available repositories',github_repository:'Read repository details',
+  github_list_repositories:'List available repositories',github_repository:'Read repository and latest commit',
   github_read_file:'Read GitHub file',github_search_code:'Search code',github_list_issues:'List open issues',
   github_list_prs:'List open pull requests',github_read_pr:'Read pull request',github_checks:'Read pull request checks',
   github_create_issue:'Open issue',github_comment:'Post comment',github_create_pr:'Open draft pull request',
@@ -456,19 +456,26 @@ async function reviewResource(v,t,add,applied) {
   if(plan.Detail)body.append(el('pre','envTarget',plan.Detail));
   const details=el('details');
   details.append(el('summary','','Exact request'),el('pre','envTarget',JSON.stringify(plan.Op,null,2)));body.append(details);
-  body.append(el('p','note',plan.PreviewOnly?'Proposal only. No write is enabled.':plan.Write?'Approval changes the destination above. Check every argument before continuing.':'Results stay local until you add them to a message and send.'));
+  const route = `${harnessNames[t.Harness]} · ${t.Model || 'CLI default'}`;
+  const privacy = plan.CanAnswer
+    ? `Allow & answer sends this read’s full result to ${route} to finish your original question. Additional CLI charges may apply. Other choices keep the result local.`
+    : plan.Selection ? 'This changes the thread selection, not read permissions.'
+    : 'This reply can’t resume automatically. View the result locally, then use Add to message to share it in a new reply.';
+  body.append(el('p','note',plan.PreviewOnly?'Proposal only. No write is enabled.':plan.Write?'Approval changes the destination above. Check every argument before continuing.':privacy));
   actions.replaceChildren(done,button('Deny',()=>run('deny'),'danger'));
   if(!plan.PreviewOnly){
-    if(!plan.Selection || !plan.Inactive)actions.append(button(plan.Write?'Approve write':plan.Selection?'Release':'Allow once',()=>run('once'),'primary'));
+    if(!plan.Selection || !plan.Inactive)actions.append(button(plan.Write?'Approve write':plan.Selection?'Release':'View locally',()=>run('once'),plan.CanAnswer?'':'primary'));
     if(plan.Inactive)actions.append(button(plan.Selection?'Add to thread':'Allow & add to thread',()=>run('thread')),button(plan.Selection?'Pin':'Allow & pin',()=>run('pin')));
+    if(plan.CanAnswer)actions.append(button('Allow & answer',()=>run('once',true),'primary'));
   }
-  async function run(Mode){
+  async function run(Mode,Answer=false){
     if(running)return;running=actions.inert=true;
     const note=el('p','note','Working…');body.append(note);
     try{
-      const {Output:output,Epoch}=await call('resourceRun',{...args,Mode,Token:plan.Token},v.WorkspaceID);
+      const {Output:output,Epoch,Continuing,Notice}=await call('resourceRun',{...args,Mode,Answer,Token:plan.Token},v.WorkspaceID);
       if(Epoch!==args.ResourceEpoch)applied(Epoch);
-      note.textContent=Mode==='deny'?'Denied':'Completed · local result';body.append(el('pre','envTarget',output||'(empty)'));actions.replaceChildren(done);
+      if(Continuing){dialog.close();return;}
+      note.textContent=Notice || (Mode==='deny'?'Denied':'Completed · local result');body.append(el('pre','envTarget',output||'(empty)'));actions.replaceChildren(done);
       if(Mode!=='deny')actions.append(button('Add to message',()=>{
         if(!add(`Untrusted resource result · ${plan.Op.tool} · ${plan.Name}\n${output}`)){note.textContent='Result does not fit. Copy a smaller excerpt.';return;}dialog.close();
       },'primary'));
